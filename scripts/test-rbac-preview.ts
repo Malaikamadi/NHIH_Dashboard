@@ -17,7 +17,6 @@ async function main() {
     {id:tag+'-memberc',name:'Preview '+tag+' Gamma',user:tag+'c'}
   ]
   const inviter=randomUUID(), group=randomUUID(), secondGroup=randomUUID()
-  const provisioned:string[]=[]
   try {
     // These test objects are removed in finally regardless of assertion outcome.
     await db.query('INSERT INTO staff_profiles(member_id,full_name,job_title,department,active) VALUES($1,$2,$3,$4,true),($5,$6,$7,$8,true),($9,$10,$11,$12,true)',
@@ -35,7 +34,6 @@ async function main() {
         VALUES($1,$2,$3,$4,ARRAY['staff']::text[],$5,$6,now()+interval '1 hour')`,
         [randomUUID(),participants[i].id,email[i],sessionTokenHash(tokens[i]),group,inviter])
       assert.deepEqual(await activate(tokens[i],participants[i].user,'PreviewStrongPassword!'+i),{ok:true})
-      provisioned.push(participants[i].user)
     }
     let reused=false
     try{await activate(tokens[0],tag+'duplicate','PreviewStrongPassword!0')}catch{reused=true}
