@@ -11,6 +11,9 @@ import { displayStatus, memberNames } from '../src/utils/metrics'
 import { atTime, nowIso, uid } from '../src/utils/time'
 import { HttpError } from './errors'
 
+function assertNewMembers(state:OpsState, ids:string[], previous:string[]=[]){
+ for(const id of ids) if(!previous.includes(id)&&!state.members.some(m=>m.id===id&&m.active!==false)) throw new HttpError(400,'Assignment requires an active staff member')
+}
 function pushEvent(state: OpsState, message: string, tone: ActivityEvent['tone']): OpsState {
   return {
     ...state,
@@ -56,6 +59,7 @@ export function tickOverdue(state: OpsState, now = new Date()): OpsState {
 }
 
 export function addTask(state: OpsState, task: Task): OpsState {
+  assertNewMembers(state,task.assignedTo)
   const next: Task =
     task.status === 'completed'
       ? { ...task, progress: 100, completedAt: task.completedAt ?? nowIso() }
@@ -70,6 +74,7 @@ export function addTask(state: OpsState, task: Task): OpsState {
 export function updateTask(state: OpsState, id: string, patch: Partial<Task>): OpsState {
   const current = state.tasks.find((task) => task.id === id)
   if (!current) throw new HttpError(404, 'Task not found')
+  if(patch.assignedTo)assertNewMembers(state,patch.assignedTo,current.assignedTo)
   const next: Task = { ...current, ...patch }
   if (patch.status === 'completed') {
     next.progress = 100
@@ -152,6 +157,7 @@ export function updateActivity(state: OpsState, id: string, patch: Partial<TeamA
 }
 
 export function addActionItem(state: OpsState, item: ActionItem, assignedBy?: string): OpsState {
+  assertNewMembers(state,item.assignedTo)
   const withItem = { ...state, actionItems: [item, ...state.actionItems] }
   const by =
     assignedBy ||
@@ -165,6 +171,7 @@ export function addActionItem(state: OpsState, item: ActionItem, assignedBy?: st
 export function updateActionItem(state: OpsState, id: string, patch: Partial<ActionItem>): OpsState {
   const current = state.actionItems.find((item) => item.id === id)
   if (!current) throw new HttpError(404, 'Action item not found')
+  if(patch.assignedTo)assertNewMembers(state,patch.assignedTo,current.assignedTo)
   const next = { ...current, ...patch }
   let following: OpsState = {
     ...state,
@@ -200,6 +207,7 @@ export function convertAction(state: OpsState, actionId: string, assignedBy: str
   const item = state.actionItems.find((entry) => entry.id === actionId)
   if (!item) throw new HttpError(404, 'Action item not found')
   if (item.convertedToTaskId) throw new HttpError(409, 'Action item already converted')
+  assertNewMembers(state,item.assignedTo)
   const task: Task = {
     id: uid('t'),
     title: item.title,
