@@ -1,3 +1,4 @@
+import { KpiDisplay } from '../components/KpiDisplay'
 import { PowerCard } from '../components/PowerDesk'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchVisitorSummary } from '../api'
@@ -240,7 +241,7 @@ export function TodayOpsView({ onOpenView }: { onOpenView: (id: ViewId) => void 
         }}
         onOpenEmr={() => onOpenView('emr')}
       />
-      <div className="gcard-row">
+      <KpiDisplay>
         <StatusCard
           tone={state.meetings.length ? 'ok' : 'info'}
           label="Meetings"
@@ -325,7 +326,7 @@ export function TodayOpsView({ onOpenView }: { onOpenView: (id: ViewId) => void 
         </div>
         <div className="gcard gcard-info is-static" aria-live="polite"><div><span>Cumulative Hub Visits</span><strong>{visitorUnavailable || totalVisits === null ? "—" : totalVisits.toLocaleString()}</strong><em>All Google Sheet registrations</em></div><span className="gcard-icon" aria-hidden="true"><Icon name="users" size={22}/></span></div>
         <PowerCard/>
-      </div>
+      </KpiDisplay>
 
       <div className="hero-row">
         <section className="paper overview-card">
