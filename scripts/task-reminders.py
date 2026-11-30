@@ -52,16 +52,26 @@ def deliver(gmail,row,recipient,sequence,test=False,group=None):
     msg["To"] = Address(addr_spec=recipient)
     msg["Subject"] = ("[TEST] " if test else "") + "NHIH - " + heading
     plain = ["Dear "+row["name"]+",","",intro,""]
-    html = ["<html><body>",f"<p>Dear {escape(row['name'])},</p>",f"<p>{intro}</p>"]
+    html = ['<html><body style="margin:0;background:#f2f5f3;font-family:Arial,sans-serif;color:#24342e"><table role="presentation" width="100%" cellspacing="0" cellpadding="12"><tr><td align="center"><table role="presentation" width="100%" style="max-width:600px;background:#ffffff" cellspacing="0" cellpadding="20"><tr><td style="background:#10483e;color:#ffffff"><div style="font-size:11px;color:#cce1d9">MINISTRY OF HEALTH · SIERRA LEONE</div><h2 style="margin:10px 0">National Health Information Hub</h2><div>Operations Management | Task Notification</div></td></tr><tr><td>',f'<div style="font-size:12px;color:#526b60">{"NEW ASSIGNMENT" if assignment else "TASK REMINDER"}</div><h2 style="color:#10483e">{"Task Assignment Notice" if assignment else "Outstanding Task Reminder"}</h2>',f"<p>Dear {escape(row['name'])},</p>",f"<p>{intro}</p>"]
     for task in rows:
         fields = [("Task",task["title"]),("Description",task["description"]),("Assigned by",task["assigned_by"]),
                   ("Priority",task["priority"].capitalize()),("Deadline",(task["due"]+" GMT") if task["due"] else "Not specified"),
                   ("Status",task["status"].replace("_"," ").capitalize()),("Progress",str(task["progress"])+"%")]
         fields = [(k,str(v)) for k,v in fields if v is not None and str(v).strip()]
         plain.extend([k+": "+v for k,v in fields]+[""])
-        html.append("<p>"+"<br>".join(f"<b>{escape(k)}:</b> {escape(v)}" for k,v in fields)+"</p>")
+        priority_color = {"critical":"#a12222","high":"#925000","medium":"#365c78","low":"#42634e"}.get(task["priority"],"#42634e")
+        progress = max(0,min(100,int(task["progress"])))
+        html.append('<table role="presentation" width="100%" cellspacing="0" cellpadding="10" style="background:#f4f7f5;border:1px solid #dce5df;margin:16px 0"><tr><td colspan="2"><div style="font-size:11px;color:#526b60">ASSIGNED TASK</div><h3 style="margin:8px 0;color:#10483e">'+escape(task["title"])+'</h3></td></tr>')
+        for k,v in fields:
+            if k in ("Task","Progress"): continue
+            if k == "Deadline" and task["due"]:
+                try: v = dt.datetime.strptime(task["due"],"%Y-%m-%d %H:%M").strftime("%d %b %Y, %I:%M %p GMT")
+                except ValueError: pass
+            color = priority_color if k == "Priority" else "#24342e"
+            html.append(f'<tr><td style="border-top:1px solid #dce5df;color:#526b60;font-size:13px;width:32%">{escape(k)}</td><td style="border-top:1px solid #dce5df;color:{color};font-size:14px;font-weight:600">{escape(v)}</td></tr>')
+        html.append(f'<tr><td colspan="2" style="border-top:1px solid #dce5df">Completion progress: <b>{progress}%</b><div style="background:#dce5df;height:8px;margin-top:8px"><div style="background:#10483e;width:{progress}%;height:8px"></div></div></td></tr></table>')
     plain.extend(["Operations Dashboard: "+url,"","Kind regards,","Operations Management","National Health Information Hub","Ministry of Health, Sierra Leone"])
-    html.extend([f'<p><a href="{url}">Operations Dashboard</a></p>',"<p>Kind regards,<br>Operations Management<br>National Health Information Hub<br>Ministry of Health, Sierra Leone</p></body></html>"])
+    html.extend(['<p>Please update your progress through the Operations Dashboard.</p>',f'<p><a href="{url}" style="display:block;text-align:center;background:#10483e;color:#ffffff;padding:14px;text-decoration:none;font-weight:bold">View Operations Dashboard</a></p>','<div style="border-top:1px solid #dce5df;margin-top:24px;padding-top:16px;line-height:1.6">Kind regards,<br><b>Operations Management</b><br><span style="color:#10483e">National Health Information Hub</span><br>Directorate of Policy, Planning and Information<br>Ministry of Health, Sierra Leone</div></td></tr><tr><td align="center" style="background:#f2f5f3;color:#526b60;font-size:11px">NHIH · Automated Operational Notification</td></tr></table></td></tr></table></body></html>'])
     msg.set_content("\n".join(plain))
     msg.add_alternative("".join(html),subtype="html")
     gmail.users().messages().send(userId="me",body={"raw":base64.urlsafe_b64encode(msg.as_bytes()).decode()}).execute(num_retries=0)
