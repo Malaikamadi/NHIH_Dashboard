@@ -28,29 +28,10 @@ function normalizeAssigneesInState(state: OpsState): OpsState {
 }
 
 function withRoster(state: OpsState): { state: OpsState; changed: boolean } {
-  const current = state.members
-  const same =
-    current.length === MEMBERS.length &&
-    current.every((member, index) => {
-      const next = MEMBERS[index]
-      return (
-        member.id === next.id &&
-        member.name === next.name &&
-        member.role === next.role &&
-        member.initials === next.initials
-      )
-    })
-  const normalized = normalizeAssigneesInState({
-    ...state,
-    hubLog: state.hubLog ?? [],
-    activities: state.activities ?? [],
-  })
-  if (same) {
-    return { state: normalized, changed: false }
-  }
   return {
-    state: { ...normalized, members: MEMBERS },
-    changed: true,
+    state: normalizeAssigneesInState({ ...state, members: state.members ?? MEMBERS,
+      hubLog: state.hubLog ?? [], activities: state.activities ?? [] }),
+    changed: false,
   }
 }
 
@@ -113,7 +94,7 @@ export async function resetState(): Promise<OpsState> {
 export async function restoreState(incoming: Partial<OpsState>): Promise<OpsState> {
   const current = await snapshot().catch(() => memory)
   const candidate: OpsState = {
-    members: MEMBERS,
+    members: current?.state.members ?? incoming.members ?? MEMBERS,
     tasks: incoming.tasks ?? [],
     meetings: incoming.meetings ?? [],
     activities: incoming.activities ?? [],
@@ -223,4 +204,13 @@ export function persistence(): 'postgres' | 'kv' | 'blob' | 'file' {
 
 export function persistenceStatus() {
   return storageStatus()
+}
+
+export async function saveMember(id: string, input: { name: string; role: string }, create = false): Promise<OpsState> {
+  const current = await snapshot()
+  const exists = current.state.members.some(member => member.id === id)
+  if (!create && !exists) throw new HttpError(404, 'Staff member not found')
+  if (create && exists) throw new HttpError(409, 'Staff member already exists')
+  const member = { id, ...input, initials: input.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase() }
+  return commit({ ...current.state, members: create ? [...current.state.members, member] : current.state.members.map(row => row.id === id ? member : row) })
 }

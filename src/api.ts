@@ -262,3 +262,9 @@ export type PowerEvent={id:string;source:'grid'|'generator';changedAt:string;rea
 export const fetchPowerStatus=()=>request<PowerStatus>('/api/power/status')
 export const fetchPowerHistory=()=>request<PowerEvent[]>('/api/power/history')
 export const updatePower=(source:'grid'|'generator',reason:string)=>request<PowerStatus>('/api/power/status',{method:'POST',body:JSON.stringify({source,reason})})
+
+export function saveStaff(input: { name: string; role: string }, id?: string): Promise<OpsState> {
+  return request<OpsState>(id ? `/api/members/${encodeURIComponent(id)}` : '/api/members', {
+    method: id ? 'PATCH' : 'POST', body: JSON.stringify(input),
+  })
+}

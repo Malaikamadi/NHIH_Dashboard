@@ -142,6 +142,19 @@ api.post('/operator/unlock', async (c) => {
 api.get('/power/status',async c=>c.json(await power.powerStatus()))
 api.get('/power/history',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await power.powerHistory())})
 api.post('/power/status',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');const body=await readBody(c,z.object({source:z.enum(['grid','generator']),reason:z.string().trim().max(500).default('')}));return c.json(await power.changePower(body.source,body.reason))})
+const memberInput = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(150),
+  role: z.string().trim().min(1, 'Role is required').max(150),
+}).strict()
+api.post('/members', async c => {
+  const input = await readBody(c, memberInput)
+  return c.json(await push(await repo.saveMember(uid('m'), input, true)), 201)
+})
+api.patch('/members/:id', async c => {
+  const input = await readBody(c, memberInput)
+  return c.json(await push(await repo.saveMember(c.req.param('id'), input)))
+})
+
 api.get('/state', async (c) => c.json(await repo.getState()))
 
 api.get('/report', async (c) => {

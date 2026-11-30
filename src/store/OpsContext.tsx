@@ -29,10 +29,10 @@ import {
   patchTask,
   resetDemo as resetDemoApi,
   restoreHub,
+  saveStaff,
 } from '../api'
 import { clearHubCache, readHubCache, writeHubCache } from './cache'
 import { districtIds } from '../data/catalog'
-import { MEMBERS } from '../data/seed'
 import type {
   ActionItem,
   ActivityEvent,
@@ -88,7 +88,7 @@ function reducer(state: OpsState, action: Action): OpsState {
     case 'hydrate':
       return {
         ...action.state,
-        members: MEMBERS,
+        members: action.state.members,
         hubLog: action.state.hubLog ?? [],
         activities: action.state.activities ?? [],
         tasks: action.state.tasks.map((task) => ({
@@ -333,6 +333,7 @@ function reducer(state: OpsState, action: Action): OpsState {
 interface OpsContextValue {
   state: OpsState
   connected: boolean
+  saveMember: (input: { name: string; role: string }, id?: string) => Promise<void>
   addTask: (input: {
     title: string
     description: string
@@ -657,10 +658,15 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [hydrate])
 
+  const saveMember = useCallback(async (input: { name: string; role: string }, id?: string) => {
+    hydrate(await saveStaff(input, id))
+  }, [hydrate])
+
   const value = useMemo(
     () => ({
       state,
       connected,
+      saveMember,
       addTask,
       updateTask,
       addMeeting,
@@ -683,6 +689,7 @@ export function OpsProvider({ children }: { children: React.ReactNode }) {
     [
       state,
       connected,
+      saveMember,
       addTask,
       updateTask,
       addMeeting,
