@@ -28,6 +28,7 @@ import {
 } from './validate'
 
 import * as power from './power'
+import * as staff from './staff'
 const api = new Hono()
 
 api.use('*', logger())
@@ -142,6 +143,10 @@ api.post('/operator/unlock', async (c) => {
 api.get('/power/status',async c=>c.json(await power.powerStatus()))
 api.get('/power/history',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await power.powerHistory())})
 api.post('/power/status',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');const body=await readBody(c,z.object({source:z.enum(['grid','generator']),reason:z.string().trim().max(500).default('')}));return c.json(await power.changePower(body.source,body.reason))})
+api.get('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.listStaff())})
+api.post('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(null,await readBody(c,staff.profile)),201)})
+api.patch('/staff/:id',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(c.req.param('id'),await readBody(c,staff.profile)))})
+api.post('/staff/:id/presence',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.recordPresence(c.req.param('id'),await readBody(c,staff.presence)))})
 api.get('/state', async (c) => c.json(await repo.getState()))
 
 api.get('/report', async (c) => {
