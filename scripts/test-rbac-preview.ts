@@ -63,7 +63,7 @@ async function main() {
     let revoked=false
     try{await identity(sessions[0])}catch{revoked=true}
     assert(revoked,'Logout must revoke session')
-    console.log('PASS: activation single use; same-group distinct staff; login; private message isolation; unread/read; logout')
+    console.log('PASS: activation single use; same-group distinct staff; combined manager roles; login; messaging privacy; unread/read; logout')
   } finally {
     await db.query('DELETE FROM auth_invitations WHERE member_id=ANY($1::text[])',[participants.map(x=>x.id)])
     await db.query('DELETE FROM direct_messages WHERE sender_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[])) OR recipient_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
