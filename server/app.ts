@@ -31,6 +31,7 @@ import * as power from './power'
 import * as staff from './staff'
 import * as accounts from './account-auth'
 import * as chat from './direct-messages'
+import * as activation from './staff-activation'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
 
@@ -447,6 +448,14 @@ api.post('/notification-ack', async (c) => {
 
 // Preview only: never enable before isolated security tests.
 const loginAttempts = new Map<string,{count:number,until:number}>()
+api.post('/account/activate', async c => {
+  const body=await readBody(c,z.object({
+    token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    username:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,99}$/),
+    password:z.string().min(12).max(1024)
+  }).strict())
+  return c.json(await activation.activate(body.token,body.username,body.password))
+})
 api.post('/account/login',async c=>{
   const body=await readBody(c,z.object({username:z.string().trim().min(3).max(100),password:z.string().min(1).max(1024)}).strict())
   const now=Date.now()
