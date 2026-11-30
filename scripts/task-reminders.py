@@ -110,7 +110,7 @@ def main():
         COMMIT;""")
         rows=json.loads(query("""SELECT COALESCE(json_agg(row_to_json(x)),'[]'::json) FROM (
           SELECT a.*,c.generation,c.sequence FROM ("""+OPEN+""") a JOIN task_reminder_cycles c USING(task_id,member_id)
-          WHERE c.active AND c.next_at<=now() AND a.enabled AND a.email<>'' ORDER BY c.next_at LIMIT 100) x;"""))
+          WHERE c.active AND NOT c.paused AND c.next_at<=now() AND a.enabled AND a.email<>'' ORDER BY c.next_at LIMIT 100) x;"""))
         if not rows: return
         gmail=service()
         failures=0
@@ -123,9 +123,9 @@ def main():
               INSERT INTO task_reminder_history(generation,sequence,task_id,member_id,status)
               SELECT c.generation,c.sequence,c.task_id,c.member_id,'sending' FROM task_reminder_cycles c
               JOIN ("""+OPEN+""") a USING(task_id,member_id)
-              WHERE c.generation=:'generation' AND c.sequence=:'sequence' AND c.active AND c.next_at<=now()
+              WHERE c.generation=:'generation' AND c.sequence=:'sequence' AND c.active AND NOT c.paused AND c.next_at<=now()
               AND a.enabled AND a.email=:'email' ON CONFLICT DO NOTHING RETURNING generation
-            ) UPDATE task_reminder_cycles c SET sequence=c.sequence+1,next_at=now()+interval '6 hours'
+            ) UPDATE task_reminder_cycles c SET sequence=c.sequence+1,next_at=now()+interval '6 hours',manual_requested_at=NULL
               FROM claim WHERE c.generation=claim.generation RETURNING c.generation;""",params)
             if not claimed: continue
             key = (row["member_id"],row["email"],row["generation"] if row["sequence"] == 0 else None)
