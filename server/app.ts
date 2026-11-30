@@ -32,6 +32,7 @@ import * as staff from './staff'
 import * as accounts from './account-auth'
 import * as chat from './direct-messages'
 import * as activation from './staff-activation'
+import { accountPage } from './account-pages'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
 
@@ -447,6 +448,13 @@ api.post('/notification-ack', async (c) => {
 
 
 // Preview only: never enable before isolated security tests.
+for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
+  api.get(path,c=>{
+    c.header('Referrer-Policy','no-referrer')
+    c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    return c.html(accountPage(activate))
+  })
+}
 const loginAttempts = new Map<string,{count:number,until:number}>()
 api.post('/account/activate', async c => {
   const body=await readBody(c,z.object({
