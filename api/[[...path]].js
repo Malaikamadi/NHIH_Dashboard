@@ -3332,17 +3332,17 @@ var require_exec = __commonJS({
     var import_node_path3 = __toESM2(require("node:path"));
     var import_execa = __toESM2(require_execa());
     var import_envpath = require_envpath();
-    var import_errors8 = require_errors();
+    var import_errors10 = require_errors();
     var import_lookup = require_lookup();
     async function execVercelCli2(args, options = {}) {
       const cwd = import_node_path3.default.resolve(options.cwd ?? process.cwd());
-      await (0, import_errors8.assertValidCwd)(cwd);
+      await (0, import_errors10.assertValidCwd)(cwd);
       const env = mergeExecEnv(options.env);
       const pathValue = (0, import_envpath.getEnvPath)(env);
       try {
         return await execResolvedVercelCli(args, options, cwd, env, pathValue);
       } catch (error62) {
-        if (error62 instanceof import_errors8.VercelCliError && error62.code === "VERCEL_CLI_NOT_FOUND") {
+        if (error62 instanceof import_errors10.VercelCliError && error62.code === "VERCEL_CLI_NOT_FOUND") {
           (0, import_lookup.clearCachedCliInvocation)(cwd, pathValue);
           return await execResolvedVercelCli(args, options, cwd, env, pathValue);
         }
@@ -3373,15 +3373,15 @@ var require_exec = __commonJS({
         );
         return { stdout, stderr, invocation };
       } catch (error62) {
-        throw (0, import_errors8.toVercelCliError)(invocation, error62);
+        throw (0, import_errors10.toVercelCliError)(invocation, error62);
       }
     }
     async function resolveInvocationOrThrow(cwd, pathValue) {
       const resolution = await (0, import_lookup.resolveCachedCliInvocation)(cwd, pathValue);
       if (!resolution.found) {
-        throw new import_errors8.VercelCliError({
+        throw new import_errors10.VercelCliError({
           code: "VERCEL_CLI_NOT_FOUND",
-          message: (0, import_errors8.getCliNotFoundMessage)(resolution.diagnostics)
+          message: (0, import_errors10.getCliNotFoundMessage)(resolution.diagnostics)
         });
       }
       return (0, import_lookup.toVercelCliInvocation)(resolution);
@@ -3431,13 +3431,13 @@ var require_dist = __commonJS({
     var __toCommonJS2 = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
     var src_exports = {};
     __export2(src_exports, {
-      VercelCliError: () => import_errors8.VercelCliError,
+      VercelCliError: () => import_errors10.VercelCliError,
       clearVercelCliLookupCache: () => import_lookup.clearVercelCliLookupCache,
       execVercelCli: () => import_exec.execVercelCli,
       findVercelCli: () => import_lookup.findVercelCli
     });
     module2.exports = __toCommonJS2(src_exports);
-    var import_errors8 = require_errors();
+    var import_errors10 = require_errors();
     var import_exec = require_exec();
     var import_lookup = require_lookup();
   }
@@ -20168,8 +20168,8 @@ var require_pool_stats = __commonJS({
     var { kFree, kConnected, kPending, kQueued, kRunning, kSize } = require_symbols();
     var kPool = Symbol("pool");
     var PoolStats = class {
-      constructor(pool2) {
-        this[kPool] = pool2;
+      constructor(pool4) {
+        this[kPool] = pool4;
       }
       get connected() {
         return this[kPool][kConnected];
@@ -20220,35 +20220,35 @@ var require_pool_base = __commonJS({
         this[kQueue] = new FixedQueue();
         this[kClients] = [];
         this[kQueued] = 0;
-        const pool2 = this;
+        const pool4 = this;
         this[kOnDrain] = function onDrain(origin, targets) {
-          const queue = pool2[kQueue];
+          const queue = pool4[kQueue];
           let needDrain = false;
           while (!needDrain) {
             const item = queue.shift();
             if (!item) {
               break;
             }
-            pool2[kQueued]--;
+            pool4[kQueued]--;
             needDrain = !this.dispatch(item.opts, item.handler);
           }
           this[kNeedDrain] = needDrain;
-          if (!this[kNeedDrain] && pool2[kNeedDrain]) {
-            pool2[kNeedDrain] = false;
-            pool2.emit("drain", origin, [pool2, ...targets]);
+          if (!this[kNeedDrain] && pool4[kNeedDrain]) {
+            pool4[kNeedDrain] = false;
+            pool4.emit("drain", origin, [pool4, ...targets]);
           }
-          if (pool2[kClosedResolve] && queue.isEmpty()) {
-            Promise.all(pool2[kClients].map((c) => c.close())).then(pool2[kClosedResolve]);
+          if (pool4[kClosedResolve] && queue.isEmpty()) {
+            Promise.all(pool4[kClients].map((c) => c.close())).then(pool4[kClosedResolve]);
           }
         };
         this[kOnConnect] = (origin, targets) => {
-          pool2.emit("connect", origin, [pool2, ...targets]);
+          pool4.emit("connect", origin, [pool4, ...targets]);
         };
         this[kOnDisconnect] = (origin, targets, err) => {
-          pool2.emit("disconnect", origin, [pool2, ...targets], err);
+          pool4.emit("disconnect", origin, [pool4, ...targets], err);
         };
         this[kOnConnectionError] = (origin, targets, err) => {
-          pool2.emit("connectionError", origin, [pool2, ...targets], err);
+          pool4.emit("connectionError", origin, [pool4, ...targets], err);
         };
         this[kStats] = new PoolStats(this);
       }
@@ -20502,22 +20502,22 @@ var require_balanced_pool = __commonJS({
       }
       addUpstream(upstream) {
         const upstreamOrigin = parseOrigin(upstream).origin;
-        if (this[kClients].find((pool3) => pool3[kUrl].origin === upstreamOrigin && pool3.closed !== true && pool3.destroyed !== true)) {
+        if (this[kClients].find((pool5) => pool5[kUrl].origin === upstreamOrigin && pool5.closed !== true && pool5.destroyed !== true)) {
           return this;
         }
-        const pool2 = this[kFactory](upstreamOrigin, Object.assign({}, this[kOptions]));
-        this[kAddClient](pool2);
-        pool2.on("connect", () => {
-          pool2[kWeight] = Math.min(this[kMaxWeightPerServer], pool2[kWeight] + this[kErrorPenalty]);
+        const pool4 = this[kFactory](upstreamOrigin, Object.assign({}, this[kOptions]));
+        this[kAddClient](pool4);
+        pool4.on("connect", () => {
+          pool4[kWeight] = Math.min(this[kMaxWeightPerServer], pool4[kWeight] + this[kErrorPenalty]);
         });
-        pool2.on("connectionError", () => {
-          pool2[kWeight] = Math.max(1, pool2[kWeight] - this[kErrorPenalty]);
+        pool4.on("connectionError", () => {
+          pool4[kWeight] = Math.max(1, pool4[kWeight] - this[kErrorPenalty]);
           this._updateBalancedPoolStats();
         });
-        pool2.on("disconnect", (...args) => {
+        pool4.on("disconnect", (...args) => {
           const err = args[2];
           if (err && err.code === "UND_ERR_SOCKET") {
-            pool2[kWeight] = Math.max(1, pool2[kWeight] - this[kErrorPenalty]);
+            pool4[kWeight] = Math.max(1, pool4[kWeight] - this[kErrorPenalty]);
             this._updateBalancedPoolStats();
           }
         });
@@ -20536,9 +20536,9 @@ var require_balanced_pool = __commonJS({
       }
       removeUpstream(upstream) {
         const upstreamOrigin = parseOrigin(upstream).origin;
-        const pool2 = this[kClients].find((pool3) => pool3[kUrl].origin === upstreamOrigin && pool3.closed !== true && pool3.destroyed !== true);
-        if (pool2) {
-          this[kRemoveClient](pool2);
+        const pool4 = this[kClients].find((pool5) => pool5[kUrl].origin === upstreamOrigin && pool5.closed !== true && pool5.destroyed !== true);
+        if (pool4) {
+          this[kRemoveClient](pool4);
         }
         return this;
       }
@@ -20553,16 +20553,16 @@ var require_balanced_pool = __commonJS({
         if (!dispatcher) {
           return;
         }
-        const allClientsBusy = this[kClients].map((pool2) => pool2[kNeedDrain]).reduce((a, b) => a && b, true);
+        const allClientsBusy = this[kClients].map((pool4) => pool4[kNeedDrain]).reduce((a, b) => a && b, true);
         if (allClientsBusy) {
           return;
         }
         let counter = 0;
-        let maxWeightIndex = this[kClients].findIndex((pool2) => !pool2[kNeedDrain]);
+        let maxWeightIndex = this[kClients].findIndex((pool4) => !pool4[kNeedDrain]);
         while (counter++ < this[kClients].length) {
           this[kIndex] = (this[kIndex] + 1) % this[kClients].length;
-          const pool2 = this[kClients][this[kIndex]];
-          if (pool2[kWeight] > this[kClients][maxWeightIndex][kWeight] && !pool2[kNeedDrain]) {
+          const pool4 = this[kClients][this[kIndex]];
+          if (pool4[kWeight] > this[kClients][maxWeightIndex][kWeight] && !pool4[kNeedDrain]) {
             maxWeightIndex = this[kIndex];
           }
           if (this[kIndex] === 0) {
@@ -20571,8 +20571,8 @@ var require_balanced_pool = __commonJS({
               this[kCurrentWeight] = this[kMaxWeightPerServer];
             }
           }
-          if (pool2[kWeight] >= this[kCurrentWeight] && !pool2[kNeedDrain]) {
-            return pool2;
+          if (pool4[kWeight] >= this[kCurrentWeight] && !pool4[kNeedDrain]) {
+            return pool4;
           }
         }
         this[kCurrentWeight] = this[kClients][maxWeightIndex][kWeight];
@@ -35509,15 +35509,15 @@ var require_pg_pool = __commonJS({
       });
       return { callback: cb, result };
     }
-    function makeIdleListener(pool2, client) {
+    function makeIdleListener(pool4, client) {
       return function idleListener(err) {
         err.client = client;
         client.removeListener("error", idleListener);
         client.on("error", () => {
-          pool2.log("additional client error after disconnection due to error", err);
+          pool4.log("additional client error after disconnection due to error", err);
         });
-        pool2._remove(client);
-        pool2.emit("error", err, client);
+        pool4._remove(client);
+        pool4.emit("error", err, client);
       };
     }
     var Pool3 = class extends EventEmitter {
@@ -61371,22 +61371,14 @@ function normalizeAssigneesInState(state) {
   };
 }
 function withRoster(state) {
-  const current = state.members;
-  const same = current.length === MEMBERS.length && current.every((member, index) => {
-    const next = MEMBERS[index];
-    return member.id === next.id && member.name === next.name && member.role === next.role && member.initials === next.initials;
-  });
-  const normalized = normalizeAssigneesInState({
-    ...state,
-    hubLog: state.hubLog ?? [],
-    activities: state.activities ?? []
-  });
-  if (same) {
-    return { state: normalized, changed: false };
-  }
   return {
-    state: { ...normalized, members: MEMBERS },
-    changed: true
+    state: normalizeAssigneesInState({
+      ...state,
+      members: state.members ?? MEMBERS,
+      hubLog: state.hubLog ?? [],
+      activities: state.activities ?? []
+    }),
+    changed: false
   };
 }
 function adopt(state) {
@@ -61442,7 +61434,7 @@ async function resetState() {
 async function restoreState(incoming) {
   const current = await snapshot().catch(() => memory);
   const candidate = {
-    members: MEMBERS,
+    members: current?.state.members ?? incoming.members ?? MEMBERS,
     tasks: incoming.tasks ?? [],
     meetings: incoming.meetings ?? [],
     activities: incoming.activities ?? [],
@@ -61527,6 +61519,14 @@ function persistence() {
 }
 function persistenceStatus() {
   return storageStatus();
+}
+async function saveMember(id, input2, create = false) {
+  const current = await snapshot();
+  const exists = current.state.members.some((member2) => member2.id === id);
+  if (!create && !exists) throw new HttpError(404, "Staff member not found");
+  if (create && exists) throw new HttpError(409, "Staff member already exists");
+  const member = { id, ...input2, initials: input2.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase() };
+  return commit({ ...current.state, members: create ? [...current.state.members, member] : current.state.members.map((row) => row.id === id ? member : row) });
 }
 
 // server/operator.ts
@@ -62044,8 +62044,8 @@ async function readLastSync(client) {
   }
 }
 async function getVisitorSummary() {
-  const pool2 = await ensureVisitorStorage();
-  const res = await pool2.query(
+  const pool4 = await ensureVisitorStorage();
+  const res = await pool4.query(
     `SELECT purpose
      FROM visitor_visits
      WHERE status = 'checked_in'
@@ -62063,16 +62063,18 @@ async function getVisitorSummary() {
     seen.add(key);
     activePurposes.push(clean);
   }
+  const total = await pool4.query("SELECT count(*)::text AS count FROM visitor_visits WHERE source = 'google_sheets'");
   return {
+    totalVisits: Number(total.rows[0].count),
     checkedInCount: res.rows.length,
     activePurposes,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
 async function listVisitorRegister() {
-  const pool2 = await ensureVisitorStorage();
+  const pool4 = await ensureVisitorStorage();
   const [visitsRes, lastSync] = await Promise.all([
-    pool2.query(
+    pool4.query(
       `SELECT id, source, source_key, source_row_number, full_name, organization, purpose,
               registered_at, checked_in_at, checked_out_at, status
        FROM visitor_visits
@@ -62084,7 +62086,7 @@ async function listVisitorRegister() {
          END,
          COALESCE(checked_in_at, registered_at) DESC`
     ),
-    readLastSync(pool2)
+    readLastSync(pool4)
   ]);
   const visits = visitsRes.rows.map(mapVisit);
   let checkedInCount = 0;
@@ -62105,10 +62107,10 @@ async function listVisitorRegister() {
   };
 }
 async function syncVisitorSheetValues(values, options) {
-  const pool2 = await ensureVisitorStorage();
+  const pool4 = await ensureVisitorStorage();
   const parsed = parseSheetRows(values, options);
   const syncedAt = (/* @__PURE__ */ new Date()).toISOString();
-  const client = await pool2.connect();
+  const client = await pool4.connect();
   let imported = 0;
   let unchanged = 0;
   try {
@@ -62176,12 +62178,12 @@ async function syncVisitorsFromGoogleSheets() {
   return syncVisitorSheetValues(values, { spreadsheetId, tabName });
 }
 async function registerWalkIn(input2) {
-  const pool2 = await ensureVisitorStorage();
+  const pool4 = await ensureVisitorStorage();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const visitId = uid("vis");
   const status = input2.checkInNow ? "checked_in" : "registered";
   const checkedInAt = input2.checkInNow ? now : null;
-  const client = await pool2.connect();
+  const client = await pool4.connect();
   try {
     await client.query("BEGIN");
     const inserted = await client.query(
@@ -62220,9 +62222,9 @@ async function registerWalkIn(input2) {
   }
 }
 async function checkInVisit(id) {
-  const pool2 = await ensureVisitorStorage();
+  const pool4 = await ensureVisitorStorage();
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const client = await pool2.connect();
+  const client = await pool4.connect();
   try {
     await client.query("BEGIN");
     const updated = await client.query(
@@ -62281,9 +62283,9 @@ async function checkInVisit(id) {
   }
 }
 async function checkOutVisit(id) {
-  const pool2 = await ensureVisitorStorage();
+  const pool4 = await ensureVisitorStorage();
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const client = await pool2.connect();
+  const client = await pool4.connect();
   try {
     await client.query("BEGIN");
     const updated = await client.query(
@@ -62340,6 +62342,88 @@ async function checkOutVisit(id) {
   } finally {
     client.release();
   }
+}
+
+// server/team-notifications.ts
+var import_node_crypto3 = require("node:crypto");
+function pool2() {
+  if (!postgresActive()) throw new HttpError(503, "Notifications require local PostgreSQL");
+  return getPostgresPool();
+}
+async function listNotifications() {
+  const db = pool2();
+  const { rows } = await db.query(`SELECT m.id, m.name, m.role,
+    COALESCE(n.email, '') AS email, COALESCE(n.enabled, false) AS enabled
+    FROM members m LEFT JOIN member_notifications n
+    ON n.member_id = m.id AND n.member_name = m.name ORDER BY m.name`);
+  const history = await db.query(`SELECT h.week_start, h.member_id, m.name, h.status, h.task_count, h.updated_at, h.acknowledged_at, h.ack_expires_at, (h.ack_token_hash IS NOT NULL) AS acknowledgement_enabled
+    FROM notification_history h LEFT JOIN members m ON m.id=regexp_replace(h.member_id, '^overdue-resend:', '')
+    ORDER BY h.updated_at DESC LIMIT 100`);
+  const available = await db.query("SELECT to_regclass('public.task_reminder_cycles') IS NOT NULL AND to_regclass('public.task_reminder_history') IS NOT NULL AS ready");
+  let cycles = [], taskHistory = [], counts = null;
+  if (available.rows[0].ready) {
+    const c = await db.query(`SELECT c.generation::text,c.paused,c.manual_requested_at,c.task_id,c.member_id,c.active,c.sequence,c.next_at,t.title,t.status AS task_status,m.name,
+      COALESCE(n.enabled AND n.email <> '',false) AS eligible
+      FROM task_reminder_cycles c LEFT JOIN tasks t ON t.id=c.task_id
+      LEFT JOIN members m ON m.id=c.member_id
+      LEFT JOIN member_notifications n ON n.member_id=m.id AND n.member_name=m.name
+      ORDER BY c.active DESC,c.next_at LIMIT 500`);
+    const h = await db.query(`SELECT h.generation,h.sequence,h.task_id,h.member_id,h.status,h.updated_at,t.title,m.name
+      FROM task_reminder_history h LEFT JOIN tasks t ON t.id=h.task_id LEFT JOIN members m ON m.id=h.member_id
+      ORDER BY h.updated_at DESC LIMIT 500`);
+    const k = await db.query(`SELECT
+      (SELECT count(*)::int FROM task_reminder_cycles WHERE active) AS active,
+      (SELECT count(*)::int FROM task_reminder_history WHERE sequence=0 AND status='submitted') AS assignments,
+      (SELECT count(*)::int FROM task_reminder_history WHERE sequence>0 AND status='submitted') AS reminders,
+      (SELECT count(*)::int FROM task_reminder_history WHERE status IN ('sending','uncertain')) AS exceptions`);
+    cycles = c.rows;
+    taskHistory = h.rows;
+    counts = k.rows[0];
+  }
+  return { members: rows, history: history.rows, cycles, taskHistory, counts };
+}
+async function saveNotification(id, email3, enabled) {
+  const db = pool2();
+  if (enabled && !email3) throw new HttpError(400, "Email required to enable reminders");
+  try {
+    const result = await db.query(`INSERT INTO member_notifications (member_id, member_name, email, enabled)
+      SELECT id, name, $2, $3 FROM members WHERE id=$1
+      ON CONFLICT (member_id) DO UPDATE SET member_name=EXCLUDED.member_name,
+      email=EXCLUDED.email, enabled=EXCLUDED.enabled, updated_at=now()`, [id, email3, enabled]);
+    if (!result.rowCount) throw new HttpError(404, "Member not found");
+  } catch (error62) {
+    if (error62.code === "23505") throw new HttpError(409, "Email already assigned");
+    throw error62;
+  }
+  return listNotifications();
+}
+async function acknowledgeNotification(token) {
+  const hash2 = (0, import_node_crypto3.createHash)("sha256").update(token).digest("hex");
+  const result = await pool2().query(`UPDATE notification_history
+    SET acknowledged_at=COALESCE(acknowledged_at,now())
+    WHERE ack_token_hash=$1 AND ack_expires_at>now()
+    AND status IN ('sending','submitted','uncertain')
+    RETURNING acknowledged_at`, [hash2]);
+  return Boolean(result.rowCount);
+}
+async function controlReminder(generation, action) {
+  const db = pool2();
+  const result = await db.query(`WITH changed AS (
+    UPDATE task_reminder_cycles c SET
+      paused=CASE WHEN $2='pause' THEN true WHEN $2='resume' THEN false ELSE c.paused END,
+      next_at=CASE WHEN $2='resume' THEN now()+interval '6 hours' WHEN $2='send_now' THEN now() ELSE c.next_at END,
+      manual_requested_at=CASE WHEN $2='send_now' THEN now() ELSE NULL END
+    WHERE c.generation=$1::bigint AND c.active
+      AND EXISTS (SELECT 1 FROM tasks t WHERE t.id=c.task_id AND t.status IN ('not_started','in_progress','under_review','overdue') AND t.assigned_to::jsonb ? c.member_id)
+      AND (($2='pause' AND NOT c.paused) OR ($2='resume' AND c.paused) OR
+        ($2='send_now' AND NOT c.paused AND c.sequence>0 AND c.manual_requested_at IS NULL
+          AND EXISTS (SELECT 1 FROM member_notifications n JOIN members m ON m.id=n.member_id AND m.name=n.member_name WHERE m.id=c.member_id AND n.enabled AND n.email<>'')
+          AND NOT EXISTS (SELECT 1 FROM task_reminder_history h WHERE h.generation=c.generation AND (h.status='sending' OR h.updated_at>now()-interval '15 minutes'))))
+    RETURNING generation
+  ) INSERT INTO task_reminder_control_history(generation,action)
+    SELECT generation,$2 FROM changed RETURNING generation`, [generation, action]);
+  if (!result.rowCount) throw new HttpError(409, "Reminder action unavailable or already requested");
+  return { ok: true };
 }
 
 // server/validate.ts
@@ -62536,6 +62620,45 @@ var visitorWalkInCreate = external_exports.object({
   checkInNow: external_exports.boolean().optional().default(true)
 });
 
+// server/power.ts
+var ready;
+async function pool3() {
+  if (!postgresActive()) throw new HttpError(503, "Power tracking requires PostgreSQL");
+  const p = getPostgresPool();
+  if (!ready) ready = p.query("CREATE TABLE IF NOT EXISTS hub_power_events (id bigserial PRIMARY KEY, source text NOT NULL CHECK (source IN ('grid','generator')), changed_at timestamptz NOT NULL DEFAULT now(), reason text NOT NULL DEFAULT '')").catch((e) => {
+    ready = void 0;
+    throw e;
+  });
+  await ready;
+  return p;
+}
+async function powerStatus() {
+  const p = await pool3();
+  const r = await p.query('SELECT source, changed_at AS "changedAt" FROM hub_power_events ORDER BY id DESC LIMIT 1');
+  return r.rows[0] ?? { source: null, changedAt: null };
+}
+async function powerHistory() {
+  const p = await pool3();
+  return (await p.query('SELECT id::text, source, changed_at AS "changedAt", reason FROM hub_power_events ORDER BY id DESC LIMIT 100')).rows;
+}
+async function changePower(source, reason) {
+  const p = await pool3();
+  const c = await p.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("LOCK TABLE hub_power_events IN EXCLUSIVE MODE");
+    const last = await c.query("SELECT source FROM hub_power_events ORDER BY id DESC LIMIT 1");
+    if (last.rows[0]?.source !== source) await c.query("INSERT INTO hub_power_events(source,reason) VALUES($1,$2)", [source, reason]);
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+  return powerStatus();
+}
+
 // server/app.ts
 var api = new Hono3();
 api.use("*", logger());
@@ -62571,6 +62694,7 @@ api.use("*", async (c, next) => {
     return next();
   }
   if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  if (c.req.method === "POST" && (path3 === "/notification-ack" || path3 === "/api/notification-ack")) return next();
   if (path3 === "/unlock" || path3 === "/operator/unlock" || path3.endsWith("/unlock") || path3.endsWith("/operator/unlock")) {
     return next();
   }
@@ -62625,6 +62749,28 @@ api.post("/operator/unlock", async (c) => {
   const body = await readBody(c, external_exports.object({ code: external_exports.string().trim().min(1, "Access code is required") }));
   if (!isValidOperatorCode(body.code)) throw new HttpError(401, "Invalid access code");
   return c.json({ ok: true });
+});
+api.get("/power/status", async (c) => c.json(await powerStatus()));
+api.get("/power/history", async (c) => {
+  assertVisitorOperatorAccess(c.req.header("x-operator-code") ?? "");
+  return c.json(await powerHistory());
+});
+api.post("/power/status", async (c) => {
+  assertVisitorOperatorAccess(c.req.header("x-operator-code") ?? "");
+  const body = await readBody(c, external_exports.object({ source: external_exports.enum(["grid", "generator"]), reason: external_exports.string().trim().max(500).default("") }));
+  return c.json(await changePower(body.source, body.reason));
+});
+var memberInput = external_exports.object({
+  name: external_exports.string().trim().min(1, "Name is required").max(150),
+  role: external_exports.string().trim().min(1, "Role is required").max(150)
+}).strict();
+api.post("/members", async (c) => {
+  const input2 = await readBody(c, memberInput);
+  return c.json(await push(await saveMember(uid("m"), input2, true)), 201);
+});
+api.patch("/members/:id", async (c) => {
+  const input2 = await readBody(c, memberInput);
+  return c.json(await push(await saveMember(c.req.param("id"), input2)));
 });
 api.get("/state", async (c) => c.json(await getState()));
 api.get("/report", async (c) => {
@@ -62831,6 +62977,35 @@ api.post(
   "/visitors/:id/check-out",
   async (c) => c.json(await checkOutVisit(c.req.param("id")))
 );
+api.get("/team-notifications", async (c) => {
+  assertVisitorOperatorAccess(c.req.header("x-operator-code") ?? "");
+  return c.json(await listNotifications());
+});
+api.patch("/team-notifications/:id", async (c) => {
+  assertVisitorOperatorAccess(c.req.header("x-operator-code") ?? "");
+  const body = await readBody(c, external_exports.object({
+    email: external_exports.union([external_exports.string().trim().email().max(254), external_exports.literal("")]),
+    enabled: external_exports.boolean()
+  }));
+  return c.json(await saveNotification(c.req.param("id"), body.email, body.enabled));
+});
+api.post("/team-notifications/cycles/:generation/control", async (c) => {
+  assertVisitorOperatorAccess(c.req.header("x-operator-code") ?? "");
+  const generation = c.req.param("generation");
+  if (!/^[1-9][0-9]{0,17}$/.test(generation)) throw new HttpError(400, "Invalid generation");
+  const body = await readBody(c, external_exports.object({ action: external_exports.enum(["pause", "resume", "send_now"]) }));
+  return c.json(await controlReminder(generation, body.action));
+});
+api.get("/notification-ack", (c) => {
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
+  return c.html(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NHIH Receipt Confirmation</title><body style="font:17px Arial;background:#edf4f0;color:#103c35;margin:0;padding:24px"><main style="max-width:480px;margin:40px auto;background:white;padding:24px;border-radius:12px"><small>MINISTRY OF HEALTH | SIERRA LEONE</small><h1>National Health Information Hub</h1><h2>Acknowledge receipt</h2><p>Confirm that you received your operational briefing. This does not complete any assignment.</p><button id="confirm" style="background:#103c35;color:white;padding:14px;border:0;border-radius:6px">Confirm receipt</button><p id="result" role="status"></p></main><script>const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const button=document.getElementById('confirm');const result=document.getElementById('result');button.onclick=async()=>{button.disabled=true;try{const r=await fetch('/api/notification-ack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});result.textContent=r.ok?'Thank you. Your acknowledgement has been recorded.':r.status===404?'This link is invalid or expired.':'Unable to confirm. Please try again.';if(!r.ok&&r.status!==404)button.disabled=false;}catch{result.textContent='Connection failed. Please try again.';button.disabled=false;}};</script></body></html>`);
+});
+api.post("/notification-ack", async (c) => {
+  const body = await readBody(c, external_exports.object({ token: external_exports.string().regex(/^[A-Za-z0-9_-]{43}$/) }));
+  if (!await acknowledgeNotification(body.token)) throw new HttpError(404, "Invalid or expired link");
+  return c.json({ ok: true });
+});
 var app = new Hono3();
 app.route("/api", api);
 app.route("/", api);

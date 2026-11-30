@@ -65,7 +65,7 @@ export function OperatorDesk() {
           {notificationsOpen ? <NotificationDesk /> : activeTab ? (
             <>
               <button type="button" className="mobile-ops-back" onClick={() => navigate(null)}>← Back to overview</button>
-              {activeTab === 'staff' ? <StaffDesk/> : activeTab === 'power' ? <PowerDesk/> : activeTab === 'update' ? <><div className="office-work"><MobileWorkQueue key={workFilter} initialFilter={workFilter} onCreate={() => navigate('task')} /></div></> : <AdminPanel key={activeTab} open variant="page" initialTab={activeTab} onClose={goDashboard} />}
+              {activeTab === 'staff' ? <StaffDesk /> : activeTab === 'power' ? <PowerDesk/> : activeTab === 'update' ? <><div className="office-work"><MobileWorkQueue key={workFilter} initialFilter={workFilter} onCreate={() => navigate('task')} /></div></> : <AdminPanel key={activeTab} open variant="page" initialTab={activeTab} onClose={goDashboard} />}
             </>
           ) : <MobileOpsHome onOpen={navigate} />}
           </div><nav className="operator-mobile-nav" aria-label="Command Desk navigation">
@@ -79,7 +79,7 @@ export function OperatorDesk() {
             <div className="operator-create-sheet" id="operator-create-menu" role="dialog" aria-modal="true" aria-label="Command Desk actions" onClick={e => e.stopPropagation()}>
               <div className="operator-sheet-head"><strong>Quick actions</strong><button type="button" onClick={() => setShowCreate(false)} aria-label="Close actions">✕</button></div>
               <div className="operator-sheet-actions">
-                {([['task','＋','Assign task'],['meeting','▦','Add meeting'],['activity','◷','Record activity'],['action','☑','Add follow-up'],['log','⚑','Incident log'],['emr','▤','EMR work'],['visitors','◎','Visitors'],['power','ϟ','Power management'],['staff','♙','Staff management']] as const).map(([tab, icon, label]) => <button type="button" key={tab} onClick={() => navigate(tab)}><span aria-hidden="true">{icon}</span>{label}<span aria-hidden="true">›</span></button>)}
+                {([['staff','♙','Staff management'],['task','＋','Assign task'],['meeting','▦','Add meeting'],['activity','◷','Record activity'],['action','☑','Add follow-up'],['log','⚑','Incident log'],['emr','▤','EMR work'],['visitors','◎','Visitors'],['power','ϟ','Power management']] as const).map(([tab, icon, label]) => <button type="button" key={tab} onClick={() => navigate(tab)}><span aria-hidden="true">{icon}</span>{label}<span aria-hidden="true">›</span></button>)}
               </div>
             </div>
           </div>}

@@ -147,6 +147,20 @@ api.get('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-
 api.post('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(null,await readBody(c,staff.profile)),201)})
 api.patch('/staff/:id',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(c.req.param('id'),await readBody(c,staff.profile)))})
 api.post('/staff/:id/presence',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.recordPresence(c.req.param('id'),await readBody(c,staff.presence)))})
+
+const memberInput = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(150),
+  role: z.string().trim().min(1, 'Role is required').max(150),
+}).strict()
+api.post('/members', async c => {
+  const input = await readBody(c, memberInput)
+  return c.json(await push(await repo.saveMember(uid('m'), input, true)), 201)
+})
+api.patch('/members/:id', async c => {
+  const input = await readBody(c, memberInput)
+  return c.json(await push(await repo.saveMember(c.req.param('id'), input)))
+})
+
 api.get('/state', async (c) => c.json(await repo.getState()))
 
 api.get('/report', async (c) => {
