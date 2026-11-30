@@ -18,7 +18,7 @@ export async function listNotifications() {
   const available = await db.query("SELECT to_regclass('public.task_reminder_cycles') IS NOT NULL AND to_regclass('public.task_reminder_history') IS NOT NULL AS ready")
   let cycles: Record<string, unknown>[] = [], taskHistory: Record<string, unknown>[] = [], counts: Record<string, unknown> | null = null
   if (available.rows[0].ready) {
-    const c = await db.query(`SELECT c.task_id,c.member_id,c.active,c.sequence,c.next_at,t.title,t.status AS task_status,m.name,
+    const c = await db.query(`SELECT c.generation::text,c.paused,c.manual_requested_at,c.task_id,c.member_id,c.active,c.sequence,c.next_at,t.title,t.status AS task_status,m.name,
       COALESCE(n.enabled AND n.email <> '',false) AS eligible
       FROM task_reminder_cycles c LEFT JOIN tasks t ON t.id=c.task_id
       LEFT JOIN members m ON m.id=c.member_id
