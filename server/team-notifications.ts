@@ -38,6 +38,8 @@ export async function listNotifications() {
 }
 export async function saveNotification(id: string, email: string, enabled: boolean) {
   const db = pool()
+  const ready=await db.query("SELECT to_regclass('public.staff_profiles') IS NOT NULL AS ready")
+  if(enabled&&ready.rows[0].ready&&!(await db.query('SELECT member_id FROM staff_profiles WHERE member_id=$1 AND active',[id])).rowCount)throw new HttpError(409,'Inactive staff cannot receive notifications')
   if (enabled && !email) throw new HttpError(400, 'Email required to enable reminders')
   try {
     const result = await db.query(`INSERT INTO member_notifications (member_id, member_name, email, enabled)
