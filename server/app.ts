@@ -395,6 +395,14 @@ api.patch('/team-notifications/:id', async (c) => {
   return c.json(await notifications.saveNotification(c.req.param('id'), body.email, body.enabled))
 })
 
+api.post('/team-notifications/cycles/:generation/control', async c => {
+  assertVisitorOperatorAccess(c.req.header('x-operator-code') ?? '')
+  const generation = c.req.param('generation')
+  if (!/^[1-9][0-9]{0,17}$/.test(generation)) throw new HttpError(400,'Invalid generation')
+  const body = await readBody(c,z.object({action:z.enum(['pause','resume','send_now'])}))
+  return c.json(await notifications.controlReminder(generation,body.action))
+})
+
 api.get('/notification-ack', (c) => {
   c.header('Referrer-Policy', 'no-referrer')
   c.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
