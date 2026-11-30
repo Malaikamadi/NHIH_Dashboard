@@ -1,8 +1,9 @@
-import { getPostgresPool } from './postgres'
+import { getPostgresPool, postgresActive } from './postgres'
 import { HttpError } from './errors'
 import { sessionTokenHash } from './auth-crypto'
 
 export async function requireAccount(token: string): Promise<string> {
+  if (!postgresActive()) throw new HttpError(503, 'Messaging unavailable')
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new HttpError(401, 'Login required')
   const result = await getPostgresPool().query(
     `SELECT a.id FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
