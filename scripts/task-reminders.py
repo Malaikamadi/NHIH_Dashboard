@@ -79,7 +79,9 @@ def main():
     with open("/var/lib/nhih-monitor/task-reminders.lock","a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if a.initialize:
-            query(DDL)
+            query("SELECT 1 FROM task_reminder_cycles LIMIT 0;")
+            query("SELECT 1 FROM task_reminder_history LIMIT 0;")
+            query("SELECT 1 FROM task_reminder_config LIMIT 0;")
             query("""BEGIN;
             INSERT INTO task_reminder_cycles(task_id,member_id,sequence,next_at)
             SELECT task_id,member_id,1,now()+interval '6 hours' FROM ("""+OPEN+""") x
