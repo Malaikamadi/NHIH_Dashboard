@@ -1,0 +1,49 @@
+name: Staff preview CI
+on:
+  push:
+    branches: [feat/rbac-foundation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: preview
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: nhih_staff_preview
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U preview -d nhih_staff_preview"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://preview:disposable_ci_only@127.0.0.1:5432/nhih_staff_preview
+      PERSISTENCE: postgres
+      NHIH_ACCOUNTS_PREVIEW: '1'
+      NHIH_ACCOUNT_ORIGIN: http://localhost:8788
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Initialize disposable database
+        run: |
+          for schema in schema team-notifications staff-workforce rbac internal-messaging staff-invitations; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/$schema.sql"
+          done
+      - run: npx tsx scripts/test-rbac-preview.ts
+      - run: npm audit --omit=dev --audit-level=high
