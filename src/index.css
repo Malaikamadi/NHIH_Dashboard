@@ -3243,3 +3243,13 @@ button { cursor: pointer; }
     grid-template-columns: 1fr;
   }
 }
+
+/* Balanced KPI rows, using the actual dashboard container width. */
+.gcard-row{display:flex;flex-wrap:wrap;align-items:stretch;min-width:0;gap:var(--view-gap);container-type:inline-size}
+.gcard-row>.gcard{flex:1 1 calc((100% - 2 * var(--view-gap))/3);min-width:0;max-width:100%;box-sizing:border-box;gap:8px;align-items:center}
+.gcard-row>.gcard>div{min-width:0;overflow-wrap:anywhere}
+.gcard-row>.gcard em{display:block;line-height:1.35}
+.gcard-row>.gcard .gcard-icon{flex-shrink:0}
+@container (min-width:1800px){.gcard-row>.gcard{flex-basis:calc((100% - 4 * var(--view-gap))/5)}}
+@container (max-width:640px){.gcard-row>.gcard{flex-basis:calc((100% - var(--view-gap))/2)}}
+@container (max-width:340px){.gcard-row>.gcard{flex-basis:100%}}
