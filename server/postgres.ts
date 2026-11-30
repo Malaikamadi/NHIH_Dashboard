@@ -124,6 +124,9 @@ export async function writePostgresSnapshot(snapshot: Snapshot): Promise<void> {
   const { state, version } = snapshot
   try {
     await client.query('BEGIN')
+    await client.query('SELECT pg_advisory_xact_lock(681902)')
+    const ready = await client.query("SELECT to_regclass('public.staff_profiles') IS NOT NULL AS ready")
+    const roster = ready.rows[0].ready ? (await client.query(`SELECT member_id AS id,full_name AS name,job_title AS role,upper(left(full_name,1)) AS initials FROM staff_profiles ORDER BY member_id`)).rows as TeamMember[] : state.members
     await client.query(`DELETE FROM activity_events`)
     await client.query(`DELETE FROM hub_log`)
     await client.query(`DELETE FROM action_items`)
@@ -139,7 +142,7 @@ export async function writePostgresSnapshot(snapshot: Snapshot): Promise<void> {
       [version],
     )
 
-    for (const member of state.members) {
+    for (const member of roster) {
       await client.query(
         `INSERT INTO members (id, name, role, initials) VALUES ($1, $2, $3, $4)`,
         [member.id, member.name, member.role, member.initials],
