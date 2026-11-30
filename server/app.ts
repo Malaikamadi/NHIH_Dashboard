@@ -29,6 +29,9 @@ import {
 
 import * as power from './power'
 import * as staff from './staff'
+import * as accounts from './account-auth'
+import * as chat from './direct-messages'
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
 
 api.use('*', logger())
@@ -64,6 +67,14 @@ function isVisitorSummaryPath(path: string): boolean {
 api.use('*', async (c, next) => {
   const path = c.req.path
   if (c.req.method === 'OPTIONS') return next()
+  if (/^(?:\/api)?\/(?:account|connect)\//.test(path)) {
+    if (process.env.NHIH_ACCOUNTS_PREVIEW !== '1') throw new HttpError(404, 'Not available')
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+      const origin = c.req.header('origin')
+      if (!origin || origin !== process.env.NHIH_ACCOUNT_ORIGIN) throw new HttpError(403,'Invalid origin')
+    }
+    return next()
+  }
   if (isVisitorPath(path)) {
     if (isVisitorSummaryPath(path) && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
       return next()
@@ -430,6 +441,41 @@ api.get('/notification-ack', (c) => {
 api.post('/notification-ack', async (c) => {
   const body = await readBody(c, z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/)}))
   if (!await notifications.acknowledgeNotification(body.token)) throw new HttpError(404,'Invalid or expired link')
+  return c.json({ok:true})
+})
+
+
+// Preview only: never enable before isolated security tests.
+const loginAttempts = new Map<string,{count:number,until:number}>()
+api.post('/account/login',async c=>{
+  const body=await readBody(c,z.object({username:z.string().trim().min(3).max(100),password:z.string().min(1).max(1024)}).strict())
+  const now=Date.now()
+  for(const [key,value] of loginAttempts) if(value.until<=now) loginAttempts.delete(key)
+  const key=body.username.toLowerCase()
+  const attempt=loginAttempts.get(key)??{count:0,until:now+600000}
+  if(attempt.count>=5 || loginAttempts.size>=1000) throw new HttpError(429,'Try again later')
+  attempt.count++
+  loginAttempts.set(key,attempt)
+  const token=await accounts.login(body.username,body.password)
+  loginAttempts.delete(key)
+  setCookie(c,'nhih_session',token,{httpOnly:true,secure:true,sameSite:'Strict',path:'/',maxAge:28800})
+  return c.json(await accounts.identity(token))
+})
+api.get('/account/me',async c=>c.json(await accounts.identity(getCookie(c,'nhih_session')??'')))
+api.post('/account/logout',async c=>{
+  await accounts.logout(getCookie(c,'nhih_session')??'')
+  deleteCookie(c,'nhih_session',{path:'/',secure:true})
+  return c.json({ok:true})
+})
+api.get('/connect/directory',async c=>c.json(await chat.directory(getCookie(c,'nhih_session')??'')))
+api.get('/connect/messages/:peer',async c=>c.json(await chat.history(getCookie(c,'nhih_session')??'',c.req.param('peer'),c.req.query('before'))))
+api.post('/connect/messages/:peer',async c=>{
+  const body=await readBody(c,z.object({body:z.string().trim().min(1).max(4000)}).strict())
+  return c.json(await chat.send(getCookie(c,'nhih_session')??'',c.req.param('peer'),body.body),201)
+})
+api.post('/connect/read/:peer',async c=>{
+  const body=await readBody(c,z.object({through:z.string().regex(/^[1-9][0-9]{0,17}$/)}).strict())
+  await chat.markRead(getCookie(c,'nhih_session')??'',c.req.param('peer'),body.through)
   return c.json({ok:true})
 })
 
