@@ -1,0 +1,48 @@
+import { getPostgresPool, postgresActive } from './postgres'
+import { HttpError } from './errors'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+
+const field = z.string().trim().max(200)
+export const profile = z.object({full_name:field.min(1),job_title:field.min(1),username:field,staff_number:field,department:field,phone:field,joined_on:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')),active:z.boolean()})
+export const presence = z.object({status:z.enum(['at_hub','field_assignment','external_meeting','remote','leave','checked_out','unavailable']),destination:field,purpose:z.string().trim().max(1000),task_id:field,expected_return_at:z.string().datetime().or(z.literal(''))})
+function pool(){if(!postgresActive())throw new HttpError(503,'Workforce requires PostgreSQL');return getPostgresPool()}
+export async function listStaff(){
+ const db=pool()
+ const staff=await db.query(`SELECT p.*, e.status,e.destination,e.purpose,e.task_id,e.expected_return_at,e.recorded_at,
+ COALESCE(n.email,'') AS email,COALESCE(n.enabled,false) AS notifications_enabled,
+ (SELECT count(*)::int FROM tasks t WHERE t.assigned_to::jsonb ? p.member_id AND t.status <> 'completed') AS open_tasks
+ FROM staff_profiles p LEFT JOIN LATERAL (SELECT * FROM staff_presence_events WHERE member_id=p.member_id ORDER BY recorded_at DESC,id DESC LIMIT 1) e ON true
+ LEFT JOIN member_notifications n ON n.member_id=p.member_id ORDER BY p.active DESC,p.full_name`)
+ const history=await db.query('SELECT e.*,p.full_name FROM staff_presence_events e JOIN staff_profiles p USING(member_id) ORDER BY e.recorded_at DESC,e.id DESC LIMIT 200')
+ const tasks=await db.query("SELECT id,title FROM tasks WHERE status <> 'completed' ORDER BY title")
+ return {staff:staff.rows,history:history.rows,tasks:tasks.rows}
+}
+export async function saveStaff(id:string|null,p:z.infer<typeof profile>){
+ const c=await pool().connect()
+ try{
+ await c.query('BEGIN')
+ const member=id??'staff-'+randomUUID()
+ const old=await c.query('SELECT active FROM staff_profiles WHERE member_id=$1 FOR UPDATE',[member])
+ if(id&&!old.rowCount)throw new HttpError(404,'Staff not found')
+ await c.query(`INSERT INTO staff_profiles(member_id,full_name,job_title,username,staff_number,department,phone,joined_on,active)
+ VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,NULLIF($8,'')::date,$9)
+ ON CONFLICT(member_id) DO UPDATE SET full_name=excluded.full_name,job_title=excluded.job_title,username=excluded.username,staff_number=excluded.staff_number,department=excluded.department,phone=excluded.phone,joined_on=excluded.joined_on,active=excluded.active,updated_at=now()`,[member,p.full_name,p.job_title,p.username,p.staff_number,p.department,p.phone,p.joined_on,p.active])
+ await c.query('INSERT INTO staff_profile_audit(member_id,action) VALUES($1,$2)',[member,!id?'create':old.rows[0].active!==p.active?(p.active?'reactivate':'deactivate'):'edit'])
+ if(id&&old.rows[0].active!==p.active)await c.query("INSERT INTO staff_presence_events(member_id,status) VALUES($1,'unavailable')",[member])
+ await c.query('COMMIT')
+ return {ok:true,member_id:member}
+ }catch(e){await c.query('ROLLBACK');if((e as {code?:string}).code==='23505')throw new HttpError(409,'Username or staff number already exists');throw e}finally{c.release()}
+}
+export async function recordPresence(id:string,p:z.infer<typeof presence>){
+ if(['field_assignment','external_meeting'].includes(p.status)&&(!p.destination||!p.purpose))throw new HttpError(400,'Destination and purpose required')
+ if(p.expected_return_at&&Date.parse(p.expected_return_at)<=Date.now())throw new HttpError(400,'Expected return must be in the future')
+ const c=await pool().connect()
+ try{await c.query('BEGIN')
+ const staff=await c.query('SELECT active FROM staff_profiles WHERE member_id=$1 FOR UPDATE',[id])
+ if(!staff.rows[0]?.active)throw new HttpError(409,'Staff is not active')
+ if(p.task_id&&!(await c.query('SELECT id FROM tasks WHERE id=$1',[p.task_id])).rowCount)throw new HttpError(400,'Task not found')
+ await c.query("INSERT INTO staff_presence_events(member_id,status,destination,purpose,task_id,expected_return_at) VALUES($1,$2,$3,$4,NULLIF($5,''),NULLIF($6,'')::timestamptz)",[id,p.status,p.destination,p.purpose,p.task_id,p.expected_return_at])
+ await c.query('COMMIT');return {ok:true}
+ }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+}
