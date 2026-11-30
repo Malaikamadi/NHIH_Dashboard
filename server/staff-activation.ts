@@ -23,7 +23,7 @@ export async function activate(token:string,username:string,password:string) {
     await c.query('INSERT INTO auth_account_roles(account_id,role) SELECT $1,unnest($2::text[])',[id,i.roles])
     await c.query('INSERT INTO auth_group_members(group_id,account_id) VALUES($1,$2)',[i.group_id,id])
     await c.query('UPDATE auth_invitations SET consumed_at=now() WHERE id=$1',[i.id])
-    await c.query("INSERT INTO auth_audit(actor_id,action,target_type,target_id) VALUES($1,'activate','account',$1::text)",[id])
+    await c.query("INSERT INTO auth_audit(actor_id,action,target_type,target_id) VALUES($1::uuid,'activate','account',$1::uuid::text)",[id])
     await c.query('COMMIT')
     return {ok:true}
   } catch(e) {
