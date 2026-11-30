@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 const field = z.string().trim().max(200)
-export const profile = z.object({full_name:field.min(1),job_title:field.min(1),username:field,staff_number:field,department:field,phone:field,joined_on:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')),active:z.boolean()})
+export const profile = z.object({full_name:field.min(1),job_title:field.min(1),username:field,staff_number:field,department:field,phone:field,joined_on:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')),active:z.boolean(),email:z.string().trim().email().or(z.literal('')),notifications_enabled:z.boolean()})
 export const presence = z.object({status:z.enum(['at_hub','field_assignment','external_meeting','remote','leave','checked_out','unavailable']),destination:field,purpose:z.string().trim().max(1000),task_id:field,expected_return_at:z.string().datetime().or(z.literal(''))})
 function pool(){if(!postgresActive())throw new HttpError(503,'Workforce requires PostgreSQL');return getPostgresPool()}
 export async function listStaff(){
@@ -22,12 +22,16 @@ export async function saveStaff(id:string|null,p:z.infer<typeof profile>){
  const c=await pool().connect()
  try{
  await c.query('BEGIN')
+ await c.query('SELECT pg_advisory_xact_lock(681902)')
+ if(p.notifications_enabled&&!p.email)throw new HttpError(400,'Email required for notifications')
  const member=id??'staff-'+randomUUID()
  const old=await c.query('SELECT active FROM staff_profiles WHERE member_id=$1 FOR UPDATE',[member])
  if(id&&!old.rowCount)throw new HttpError(404,'Staff not found')
  await c.query(`INSERT INTO staff_profiles(member_id,full_name,job_title,username,staff_number,department,phone,joined_on,active)
  VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6,$7,NULLIF($8,'')::date,$9)
  ON CONFLICT(member_id) DO UPDATE SET full_name=excluded.full_name,job_title=excluded.job_title,username=excluded.username,staff_number=excluded.staff_number,department=excluded.department,phone=excluded.phone,joined_on=excluded.joined_on,active=excluded.active,updated_at=now()`,[member,p.full_name,p.job_title,p.username,p.staff_number,p.department,p.phone,p.joined_on,p.active])
+ await c.query(`INSERT INTO members(id,name,role,initials) VALUES($1,$2,$3,upper(left($2,1))) ON CONFLICT(id) DO UPDATE SET name=excluded.name,role=excluded.role,initials=excluded.initials`,[member,p.full_name,p.job_title])
+ await c.query(`INSERT INTO member_notifications(member_id,member_name,email,enabled) VALUES($1,$2,$3,$4) ON CONFLICT(member_id) DO UPDATE SET member_name=excluded.member_name,email=excluded.email,enabled=excluded.enabled,updated_at=now()`,[member,p.full_name,p.email,p.active&&p.notifications_enabled])
  await c.query('INSERT INTO staff_profile_audit(member_id,action) VALUES($1,$2)',[member,!id?'create':old.rows[0].active!==p.active?(p.active?'reactivate':'deactivate'):'edit'])
  if(id&&old.rows[0].active!==p.active)await c.query("INSERT INTO staff_presence_events(member_id,status) VALUES($1,'unavailable')",[member])
  await c.query('COMMIT')
