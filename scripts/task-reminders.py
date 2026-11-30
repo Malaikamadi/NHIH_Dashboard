@@ -15,10 +15,11 @@ from pathlib import Path
 weekly = SourceFileLoader("weekly", str(Path(__file__).with_name("team-notifications.py"))).load_module()
 query = weekly.query
 OPEN = """SELECT t.id AS task_id,m.id AS member_id,m.name,n.email,n.enabled,
- t.title,t.description,t.assigned_by,t.priority,t.progress,
+ t.title,t.description,COALESCE(assigner.name,NULLIF(t.assigned_by,''),'Operations Management') AS assigned_by,t.priority,t.progress,
  CASE WHEN t.due_date < now() THEN 'overdue' ELSE t.status END AS status,
  to_char(t.due_date AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS due
  FROM tasks t JOIN members m ON t.assigned_to::jsonb ? m.id
+ LEFT JOIN members assigner ON assigner.id=t.assigned_by
  LEFT JOIN member_notifications n ON n.member_id=m.id AND n.member_name=m.name
  WHERE t.status IN ('not_started','in_progress','under_review','overdue')"""
 DDL = """CREATE TABLE IF NOT EXISTS task_reminder_cycles(
@@ -39,25 +40,30 @@ def service():
     creds.refresh(Request())
     return build("gmail","v1",credentials=creds,cache_discovery=False)
 
-def deliver(gmail,row,recipient,sequence,test=False):
-    heading = "New Task Assignment" if sequence == 0 else f"Pending Task Reminder #{sequence}"
-    fields = [("Task",row["title"]),("Description",row["description"]),("Assigned by",row["assigned_by"]),
-              ("Priority",row["priority"]),("Deadline",row["due"]+" GMT"),("Status",row["status"].replace("_"," ")),
-              ("Progress",str(row["progress"])+"%")]
-    intro = "A new task has been assigned to you." if sequence == 0 else "Your task remains outstanding. Please review and update your progress."
+def deliver(gmail,row,recipient,sequence,test=False,group=None):
+    rows = group or [row]
+    assignment = sequence == 0
+    heading = ("Task assigned: "+row["title"]) if assignment else "Pending tasks requiring attention"
+    heading = " ".join(heading.split())
+    intro = "You have been assigned the following task." if assignment else "Please review the following outstanding tasks and update your progress."
     url = "https://nhih-ops.tailecbac3.ts.net/"
     msg = EmailMessage()
-    msg["From"] = Address("NHIH Operations",addr_spec=weekly.SENDER)
+    msg["From"] = Address("NHIH Operations Management",addr_spec=weekly.SENDER)
     msg["To"] = Address(addr_spec=recipient)
-    msg["Subject"] = ("[TEST] " if test else "") + "NHIH | " + heading
-    msg.set_content("\n".join(["Dear "+row["name"],intro,*[k+": "+str(v) for k,v in fields],url,weekly.SIGNATURE]))
-    details = "".join(f"<p><b>{escape(k)}:</b> {escape(str(v))}</p>" for k,v in fields)
-    msg.add_alternative(f"""<html><body style="font-family:Arial;color:#18332d"><div style="max-width:640px;margin:auto">
-    <div style="background:#103c35;color:white;padding:24px"><small>MINISTRY OF HEALTH | SIERRA LEONE</small><h1>National Health Information Hub</h1>Operations Management</div>
-    <div style="padding:24px"><h2>{heading}</h2><p>Dear {escape(row['name'])},</p><p>{intro}</p>
-    <div style="border:1px solid #dce5e1;padding:16px">{details}</div>
-    <p><a style="background:#103c35;color:white;padding:12px;display:inline-block" href="{url}">View Operations Dashboard</a></p>
-    <p>{escape(weekly.SIGNATURE).replace(chr(10),'<br>')}</p></div></div></body></html>""",subtype="html")
+    msg["Subject"] = ("[TEST] " if test else "") + "NHIH - " + heading
+    plain = ["Dear "+row["name"]+",","",intro,""]
+    html = ["<html><body>",f"<p>Dear {escape(row['name'])},</p>",f"<p>{intro}</p>"]
+    for task in rows:
+        fields = [("Task",task["title"]),("Description",task["description"]),("Assigned by",task["assigned_by"]),
+                  ("Priority",task["priority"].capitalize()),("Deadline",(task["due"]+" GMT") if task["due"] else "Not specified"),
+                  ("Status",task["status"].replace("_"," ").capitalize()),("Progress",str(task["progress"])+"%")]
+        fields = [(k,str(v)) for k,v in fields if v is not None and str(v).strip()]
+        plain.extend([k+": "+v for k,v in fields]+[""])
+        html.append("<p>"+"<br>".join(f"<b>{escape(k)}:</b> {escape(v)}" for k,v in fields)+"</p>")
+    plain.extend(["Operations Dashboard: "+url,"","Kind regards,","Operations Management","National Health Information Hub","Ministry of Health, Sierra Leone"])
+    html.extend([f'<p><a href="{url}">Operations Dashboard</a></p>',"<p>Kind regards,<br>Operations Management<br>National Health Information Hub<br>Ministry of Health, Sierra Leone</p></body></html>"])
+    msg.set_content("\n".join(plain))
+    msg.add_alternative("".join(html),subtype="html")
     gmail.users().messages().send(userId="me",body={"raw":base64.urlsafe_b64encode(msg.as_bytes()).decode()}).execute(num_retries=0)
 
 def main():
@@ -108,6 +114,7 @@ def main():
         if not rows: return
         gmail=service()
         failures=0
+        groups = {}
         for row in rows:
             params={k:row[k] for k in ("generation","sequence","task_id","member_id")}
             # Recheck assignment and recipient immediately before claiming; no automatic retry of ambiguous sends.
@@ -121,13 +128,18 @@ def main():
             ) UPDATE task_reminder_cycles c SET sequence=c.sequence+1,next_at=now()+interval '6 hours'
               FROM claim WHERE c.generation=claim.generation RETURNING c.generation;""",params)
             if not claimed: continue
+            key = (row["member_id"],row["email"],row["generation"] if row["sequence"] == 0 else None)
+            groups.setdefault(key,[]).append((row,params))
+        for entries in groups.values():
+            row=entries[0][0]
             try:
-                deliver(gmail,row,row["email"],row["sequence"])
+                deliver(gmail,row,row["email"],row["sequence"],group=[item[0] for item in entries])
                 status="submitted"
             except Exception:
                 status="uncertain"
                 failures+=1
-            query("UPDATE task_reminder_history SET status=:'status',updated_at=now() WHERE generation=:'generation' AND sequence=:'sequence';",dict(params,status=status))
+            for _,params in entries:
+                query("UPDATE task_reminder_history SET status=:'status',updated_at=now() WHERE generation=:'generation' AND sequence=:'sequence';",dict(params,status=status))
         if failures: raise SystemExit(1)
 
 if __name__=="__main__": main()
