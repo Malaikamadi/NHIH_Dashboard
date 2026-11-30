@@ -40,6 +40,8 @@ async function main() {
     assert(reused,'Invitation must not be reused')
     const sessions=await Promise.all([login(participants[0].user,'PreviewStrongPassword!0'),login(participants[1].user,'PreviewStrongPassword!1')])
     const [a,b]=await Promise.all(sessions.map(identity))
+    const manager=await db.query('SELECT role FROM auth_account_roles WHERE account_id=$1 ORDER BY role',[inviter])
+    assert.deepEqual(manager.rows.map(r=>r.role),['operations_manager','super_admin'])
     assert(a.roles.includes('staff')&&b.roles.includes('staff'))
     assert(a.groups.includes(tag+' Engineering')&&b.groups.includes(tag+' Engineering'))
     assert(a.id!==b.id,'Distinct people must have distinct identities')
