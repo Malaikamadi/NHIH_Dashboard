@@ -47,3 +47,16 @@ jobs:
           done
       - run: npx tsx scripts/test-rbac-preview.ts
       - run: npm audit --omit=dev --audit-level=high
+      - name: Install browser test tooling
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Browser smoke tests
+        run: |
+          npx tsx scripts/serve-account-preview.ts > /tmp/account-preview.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true; cat /tmp/account-preview.log' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8788/api/account/sign-in >/dev/null; then break; fi
+            sleep 1
+          done
+          node scripts/test-account-browser.mjs
