@@ -61,3 +61,23 @@ export async function acknowledgeNotification(token: string) {
     RETURNING acknowledged_at`, [hash])
   return Boolean(result.rowCount)
 }
+
+export async function controlReminder(generation: string, action: 'pause'|'resume'|'send_now') {
+  const db = pool()
+  const result = await db.query(`WITH changed AS (
+    UPDATE task_reminder_cycles c SET
+      paused=CASE WHEN $2='pause' THEN true WHEN $2='resume' THEN false ELSE c.paused END,
+      next_at=CASE WHEN $2='resume' THEN now()+interval '6 hours' WHEN $2='send_now' THEN now() ELSE c.next_at END,
+      manual_requested_at=CASE WHEN $2='send_now' THEN now() ELSE NULL END
+    WHERE c.generation=$1::bigint AND c.active
+      AND EXISTS (SELECT 1 FROM tasks t WHERE t.id=c.task_id AND t.status IN ('not_started','in_progress','under_review','overdue') AND t.assigned_to::jsonb ? c.member_id)
+      AND (($2='pause' AND NOT c.paused) OR ($2='resume' AND c.paused) OR
+        ($2='send_now' AND NOT c.paused AND c.sequence>0 AND c.manual_requested_at IS NULL
+          AND EXISTS (SELECT 1 FROM member_notifications n JOIN members m ON m.id=n.member_id AND m.name=n.member_name WHERE m.id=c.member_id AND n.enabled AND n.email<>'')
+          AND NOT EXISTS (SELECT 1 FROM task_reminder_history h WHERE h.generation=c.generation AND (h.status='sending' OR h.updated_at>now()-interval '15 minutes'))))
+    RETURNING generation
+  ) INSERT INTO task_reminder_control_history(generation,action)
+    SELECT generation,$2 FROM changed RETURNING generation`, [generation,action])
+  if (!result.rowCount) throw new HttpError(409,'Reminder action unavailable or already requested')
+  return {ok:true}
+}
