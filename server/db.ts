@@ -5,6 +5,7 @@ import { hubHasWork } from '../src/utils/hub'
 import { assigneeIds } from '../src/utils/metrics'
 import { HttpError } from './errors'
 import * as ops from './ops'
+import { postgresActive,getPostgresPool } from './postgres'
 import { readSnapshot, SEED_VERSION, storageKind, storageStatus, writeSnapshot, type Snapshot } from './persist'
 
 let memory: Snapshot | null = null
@@ -28,6 +29,7 @@ function normalizeAssigneesInState(state: OpsState): OpsState {
 }
 
 function withRoster(state: OpsState): { state: OpsState; changed: boolean } {
+  if (postgresActive()) return {state:normalizeAssigneesInState(state),changed:false}
   const current = state.members
   const same =
     current.length === MEMBERS.length &&
@@ -80,7 +82,14 @@ async function loadFromStore(): Promise<Snapshot> {
 }
 
 async function snapshot(): Promise<Snapshot> {
-  if (memory) return memory
+  if (memory) {
+    if(postgresActive()) {
+      const db=getPostgresPool()
+      const ready=await db.query("SELECT to_regclass('public.staff_profiles') IS NOT NULL AS ready")
+      if(ready.rows[0].ready){const rows=await db.query(`SELECT member_id AS id,full_name AS name,job_title AS role,upper(left(full_name,1)) AS initials,active FROM staff_profiles ORDER BY member_id`);return {...memory,state:{...memory.state,members:rows.rows}}}
+    }
+    return memory
+  }
   if (!loading) {
     loading = loadFromStore().finally(() => {
       loading = null
