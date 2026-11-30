@@ -15,7 +15,26 @@ export async function listNotifications() {
   const history = await db.query(`SELECT h.week_start, h.member_id, m.name, h.status, h.task_count, h.updated_at, h.acknowledged_at, h.ack_expires_at, (h.ack_token_hash IS NOT NULL) AS acknowledgement_enabled
     FROM notification_history h LEFT JOIN members m ON m.id=regexp_replace(h.member_id, '^overdue-resend:', '')
     ORDER BY h.updated_at DESC LIMIT 100`)
-  return { members: rows, history: history.rows }
+  const available = await db.query("SELECT to_regclass('public.task_reminder_cycles') IS NOT NULL AND to_regclass('public.task_reminder_history') IS NOT NULL AS ready")
+  let cycles: Record<string, unknown>[] = [], taskHistory: Record<string, unknown>[] = [], counts: Record<string, unknown> | null = null
+  if (available.rows[0].ready) {
+    const c = await db.query(`SELECT c.task_id,c.member_id,c.active,c.sequence,c.next_at,t.title,t.status AS task_status,m.name,
+      COALESCE(n.enabled AND n.email <> '',false) AS eligible
+      FROM task_reminder_cycles c LEFT JOIN tasks t ON t.id=c.task_id
+      LEFT JOIN members m ON m.id=c.member_id
+      LEFT JOIN member_notifications n ON n.member_id=m.id AND n.member_name=m.name
+      ORDER BY c.active DESC,c.next_at LIMIT 500`)
+    const h = await db.query(`SELECT h.generation,h.sequence,h.task_id,h.member_id,h.status,h.updated_at,t.title,m.name
+      FROM task_reminder_history h LEFT JOIN tasks t ON t.id=h.task_id LEFT JOIN members m ON m.id=h.member_id
+      ORDER BY h.updated_at DESC LIMIT 500`)
+    const k = await db.query(`SELECT
+      (SELECT count(*)::int FROM task_reminder_cycles WHERE active) AS active,
+      (SELECT count(*)::int FROM task_reminder_history WHERE sequence=0 AND status='submitted') AS assignments,
+      (SELECT count(*)::int FROM task_reminder_history WHERE sequence>0 AND status='submitted') AS reminders,
+      (SELECT count(*)::int FROM task_reminder_history WHERE status IN ('sending','uncertain')) AS exceptions`)
+    cycles = c.rows; taskHistory = h.rows; counts = k.rows[0]
+  }
+  return { members: rows, history: history.rows, cycles, taskHistory, counts }
 }
 export async function saveNotification(id: string, email: string, enabled: boolean) {
   const db = pool()
