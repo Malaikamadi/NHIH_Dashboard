@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Run as nhih. Default is read-only preview; --send requires explicit initialization."""
+import argparse
+import base64
+import datetime as dt
+import fcntl
+import json
+import os
+from email.message import EmailMessage
+from email.headerregistry import Address
+from html import escape
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+weekly = SourceFileLoader("weekly", str(Path(__file__).with_name("team-notifications.py"))).load_module()
+query = weekly.query
+OPEN = """SELECT t.id AS task_id,m.id AS member_id,m.name,n.email,n.enabled,
+ t.title,t.description,t.assigned_by,t.priority,t.progress,
+ CASE WHEN t.due_date < now() THEN 'overdue' ELSE t.status END AS status,
+ to_char(t.due_date AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS due
+ FROM tasks t JOIN members m ON t.assigned_to::jsonb ? m.id
+ LEFT JOIN member_notifications n ON n.member_id=m.id AND n.member_name=m.name
+ WHERE t.status IN ('not_started','in_progress','under_review','overdue')"""
+DDL = """CREATE TABLE IF NOT EXISTS task_reminder_cycles(
+ task_id text NOT NULL, member_id text NOT NULL, generation bigint GENERATED ALWAYS AS IDENTITY,
+ active boolean NOT NULL DEFAULT true, next_at timestamptz NOT NULL DEFAULT now(),
+ sequence integer NOT NULL DEFAULT 0, PRIMARY KEY(task_id,member_id));
+ CREATE TABLE IF NOT EXISTS task_reminder_history(
+ generation bigint NOT NULL, sequence integer NOT NULL, task_id text NOT NULL, member_id text NOT NULL,
+ status text NOT NULL CHECK(status IN ('sending','submitted','uncertain')),
+ updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(generation,sequence));
+ CREATE TABLE IF NOT EXISTS task_reminder_config(key text PRIMARY KEY);"""
+
+def service():
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request
+    from googleapiclient.discovery import build
+    creds = Credentials.from_authorized_user_file(weekly.TOKEN, ["https://www.googleapis.com/auth/gmail.send"])
+    creds.refresh(Request())
+    return build("gmail","v1",credentials=creds,cache_discovery=False)
+
+def deliver(gmail,row,recipient,sequence,test=False):
+    heading = "New Task Assignment" if sequence == 0 else f"Pending Task Reminder #{sequence}"
+    fields = [("Task",row["title"]),("Description",row["description"]),("Assigned by",row["assigned_by"]),
+              ("Priority",row["priority"]),("Deadline",row["due"]+" GMT"),("Status",row["status"].replace("_"," ")),
+              ("Progress",str(row["progress"])+"%")]
+    intro = "A new task has been assigned to you." if sequence == 0 else "Your task remains outstanding. Please review and update your progress."
+    url = "https://nhih-ops.tailecbac3.ts.net/"
+    msg = EmailMessage()
+    msg["From"] = Address("NHIH Operations",addr_spec=weekly.SENDER)
+    msg["To"] = Address(addr_spec=recipient)
+    msg["Subject"] = ("[TEST] " if test else "") + "NHIH | " + heading
+    msg.set_content("\n".join(["Dear "+row["name"],intro,*[k+": "+str(v) for k,v in fields],url,weekly.SIGNATURE]))
+    details = "".join(f"<p><b>{escape(k)}:</b> {escape(str(v))}</p>" for k,v in fields)
+    msg.add_alternative(f"""<html><body style="font-family:Arial;color:#18332d"><div style="max-width:640px;margin:auto">
+    <div style="background:#103c35;color:white;padding:24px"><small>MINISTRY OF HEALTH | SIERRA LEONE</small><h1>National Health Information Hub</h1>Operations Management</div>
+    <div style="padding:24px"><h2>{heading}</h2><p>Dear {escape(row['name'])},</p><p>{intro}</p>
+    <div style="border:1px solid #dce5e1;padding:16px">{details}</div>
+    <p><a style="background:#103c35;color:white;padding:12px;display:inline-block" href="{url}">View Operations Dashboard</a></p>
+    <p>{escape(weekly.SIGNATURE).replace(chr(10),'<br>')}</p></div></div></body></html>""",subtype="html")
+    gmail.users().messages().send(userId="me",body={"raw":base64.urlsafe_b64encode(msg.as_bytes()).decode()}).execute(num_retries=0)
+
+def main():
+    p=argparse.ArgumentParser()
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--initialize",action="store_true")
+    modes.add_argument("--send",action="store_true")
+    modes.add_argument("--test-to")
+    a=p.parse_args()
+    if a.test_to:
+        row=dict(name="Test recipient",title="Illustrative assignment (test only)",description="Verify notification delivery.",assigned_by="Operations Manager",priority="high",due="2026-12-04 16:00",status="in_progress",progress=45)
+        gmail=service()
+        for seq in (0,1): deliver(gmail,row,a.test_to,seq,True)
+        print("Two synthetic test messages submitted")
+        return
+    if not a.initialize and not a.send:
+        print(query("SELECT json_build_object('open_assignments',count(*),'eligible',count(*) FILTER (WHERE enabled AND email <> '')) FROM ("+OPEN+") x;"))
+        return
+    with open("/var/lib/nhih-monitor/task-reminders.lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if a.initialize:
+            query(DDL)
+            query("""BEGIN;
+            INSERT INTO task_reminder_cycles(task_id,member_id,sequence,next_at)
+            SELECT task_id,member_id,1,now()+interval '6 hours' FROM ("""+OPEN+""") x
+            WHERE NOT EXISTS(SELECT 1 FROM task_reminder_config WHERE key='initialized')
+            ON CONFLICT DO NOTHING;
+            INSERT INTO task_reminder_config VALUES('initialized') ON CONFLICT DO NOTHING;
+            COMMIT;""")
+            print("Initialized; existing open assignments begin with reminders after six hours")
+            return
+        if query("SELECT key FROM task_reminder_config WHERE key='initialized';") != "initialized":
+            raise SystemExit("Initialize explicitly first")
+        query("""BEGIN;
+        CREATE TEMP TABLE current_assignments ON COMMIT DROP AS """+OPEN+""";
+        UPDATE task_reminder_cycles c SET active=false WHERE active AND NOT EXISTS
+          (SELECT 1 FROM current_assignments x WHERE x.task_id=c.task_id AND x.member_id=c.member_id);
+        DELETE FROM task_reminder_cycles c WHERE NOT active AND EXISTS
+          (SELECT 1 FROM current_assignments x WHERE x.task_id=c.task_id AND x.member_id=c.member_id);
+        INSERT INTO task_reminder_cycles(task_id,member_id)
+          SELECT task_id,member_id FROM current_assignments ON CONFLICT DO NOTHING;
+        COMMIT;""")
+        rows=json.loads(query("""SELECT COALESCE(json_agg(row_to_json(x)),'[]'::json) FROM (
+          SELECT a.*,c.generation,c.sequence FROM ("""+OPEN+""") a JOIN task_reminder_cycles c USING(task_id,member_id)
+          WHERE c.active AND c.next_at<=now() AND a.enabled AND a.email<>'' ORDER BY c.next_at LIMIT 100) x;"""))
+        if not rows: return
+        gmail=service()
+        failures=0
+        for row in rows:
+            params={k:row[k] for k in ("generation","sequence","task_id","member_id")}
+            # Recheck assignment and recipient immediately before claiming; no automatic retry of ambiguous sends.
+            params["email"]=row["email"]
+            claimed=query("""WITH claim AS (
+              INSERT INTO task_reminder_history(generation,sequence,task_id,member_id,status)
+              SELECT c.generation,c.sequence,c.task_id,c.member_id,'sending' FROM task_reminder_cycles c
+              JOIN ("""+OPEN+""") a USING(task_id,member_id)
+              WHERE c.generation=:'generation' AND c.sequence=:'sequence' AND c.active AND c.next_at<=now()
+              AND a.enabled AND a.email=:'email' ON CONFLICT DO NOTHING RETURNING generation
+            ) UPDATE task_reminder_cycles c SET sequence=c.sequence+1,next_at=now()+interval '6 hours'
+              FROM claim WHERE c.generation=claim.generation RETURNING c.generation;""",params)
+            if not claimed: continue
+            try:
+                deliver(gmail,row,row["email"],row["sequence"])
+                status="submitted"
+            except Exception:
+                status="uncertain"
+                failures+=1
+            query("UPDATE task_reminder_history SET status=:'status',updated_at=now() WHERE generation=:'generation' AND sequence=:'sequence';",dict(params,status=status))
+        if failures: raise SystemExit(1)
+
+if __name__=="__main__": main()
