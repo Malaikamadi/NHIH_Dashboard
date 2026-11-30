@@ -58,6 +58,7 @@ export interface TeamMember {
   name: string
   role: string
   initials: string
+  active?: boolean
 }
 
 export interface Task {
