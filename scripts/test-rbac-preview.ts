@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { getPostgresPool } from '../server/postgres'
+import { newSessionToken, sessionTokenHash } from '../server/auth-crypto'
+import { activate } from '../server/staff-activation'
+import { login, identity, logout } from '../server/account-auth'
+import { directory, send, history, markRead } from '../server/direct-messages'
+
+async function main() {
+  const url=new URL(process.env.DATABASE_URL ?? '')
+  if (url.pathname!=='/nhih_staff_preview'|| !['127.0.0.1','localhost'].includes(url.hostname)||process.env.NHIH_ACCOUNTS_PREVIEW!=='1'||process.env.PERSISTENCE!=='postgres') throw new Error('Refusing to test outside isolated preview')
+  const db=getPostgresPool()
+  const tag='rbac'+randomUUID().replaceAll('-','').slice(0,10)
+  const participants=[
+    {id:tag+'-membera',name:'Preview '+tag+' Alpha',user:tag+'a'},
+    {id:tag+'-memberb',name:'Preview '+tag+' Beta',user:tag+'b'},
+    {id:tag+'-memberc',name:'Preview '+tag+' Gamma',user:tag+'c'}
+  ]
+  const inviter=randomUUID(), group=randomUUID(), secondGroup=randomUUID()
+  const provisioned:string[]=[]
+  try {
+    // These test objects are removed in finally regardless of assertion outcome.
+    await db.query('INSERT INTO staff_profiles(member_id,full_name,job_title,department,active) VALUES($1,$2,$3,$4,true),($5,$6,$7,$8,true),($9,$10,$11,$12,true)',
+      [participants[0].id,participants[0].name,'Data Engineer','Data Engineering',participants[1].id,participants[1].name,'Data Engineer','Data Engineering',participants[2].id,participants[2].name,'Data Analyst','Data Analysis'])
+    await db.query('INSERT INTO auth_groups(id,name) VALUES($1,$2),($3,$4)',[group,tag+' Engineering',secondGroup,tag+' Analysis'])
+    const temporaryHash=(await import('../server/auth-crypto')).hashPassword
+    await db.query('INSERT INTO auth_accounts(id,member_id,username,password_hash,enabled) VALUES($1,$2,$3,$4,true)',
+      [inviter,participants[2].id,tag+'inviter',await temporaryHash('Temporary!'+newSessionToken())])
+    await db.query("INSERT INTO auth_account_roles(account_id,role) VALUES($1,'super_admin'),($1,'operations_manager')",[inviter])
+    await db.query('INSERT INTO auth_group_members(group_id,account_id) VALUES($1,$2)',[secondGroup,inviter])
+    const tokens=[newSessionToken(),newSessionToken()]
+    const email=['test-alpha@example.invalid','test-beta@example.invalid']
+    for(let i=0;i<2;i++) {
+      await db.query(`INSERT INTO auth_invitations(id,member_id,email,token_hash,roles,group_id,created_by,expires_at)
+        VALUES($1,$2,$3,$4,ARRAY['staff']::text[],$5,$6,now()+interval '1 hour')`,
+        [randomUUID(),participants[i].id,email[i],sessionTokenHash(tokens[i]),group,inviter])
+      assert.deepEqual(await activate(tokens[i],participants[i].user,'PreviewStrongPassword!'+i),{ok:true})
+      provisioned.push(participants[i].user)
+    }
+    let reused=false
+    try{await activate(tokens[0],tag+'duplicate','PreviewStrongPassword!0')}catch{reused=true}
+    assert(reused,'Invitation must not be reused')
+    const sessions=await Promise.all([login(participants[0].user,'PreviewStrongPassword!0'),login(participants[1].user,'PreviewStrongPassword!1')])
+    const [a,b]=await Promise.all(sessions.map(identity))
+    assert(a.roles.includes('staff')&&b.roles.includes('staff'))
+    assert(a.groups.includes(tag+' Engineering')&&b.groups.includes(tag+' Engineering'))
+    assert(a.id!==b.id,'Distinct people must have distinct identities')
+    const peers=await directory(sessions[0])
+    assert(peers.some(x=>x.id===b.id))
+    const message=await send(sessions[0],b.id,'Private test message')
+    const received=await history(sessions[1],a.id)
+    assert(received.some(m=>m.id===message.id&&m.body==='Private test message'))
+    const notRecipient=await history(sessions[0],inviter)
+    assert(!notRecipient.some(m=>m.id===message.id),'Unrelated conversation must be isolated')
+    const unread=await directory(sessions[1])
+    assert(unread.find(x=>x.id===a.id)?.unread===1)
+    await markRead(sessions[1],a.id,message.id)
+    assert((await directory(sessions[1])).find(x=>x.id===a.id)?.unread===0)
+    await logout(sessions[0])
+    let revoked=false
+    try{await identity(sessions[0])}catch{revoked=true}
+    assert(revoked,'Logout must revoke session')
+    console.log('PASS: activation single use; same-group distinct staff; login; private message isolation; unread/read; logout')
+  } finally {
+    await db.query('DELETE FROM direct_messages WHERE sender_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[])) OR recipient_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_audit WHERE target_id IN (SELECT id::text FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_sessions WHERE account_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_invitations WHERE member_id=ANY($1::text[])',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_account_roles WHERE account_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_group_members WHERE account_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_accounts WHERE member_id=ANY($1::text[])',[participants.map(x=>x.id)])
+    await db.query('DELETE FROM auth_groups WHERE id IN ($1,$2)',[group,secondGroup])
+    await db.query('DELETE FROM staff_profiles WHERE member_id=ANY($1::text[])',[participants.map(x=>x.id)])
+    await db.end()
+  }
+}
+main().catch(e=>{console.error(e);process.exitCode=1})
