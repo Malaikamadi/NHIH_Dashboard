@@ -15,6 +15,7 @@ export function ParticipantPicker({
   defaultAll?: boolean
   legend?: string
 }) {
+  members = members.filter(m=>m.active!==false || selectedIds?.includes(m.id))
   const rootRef = useRef<HTMLFieldSetElement>(null)
   const [ids, setIds] = useState<string[]>(() =>
     selectedIds ?? (defaultAll ? members.map((member) => member.id) : []),
@@ -61,7 +62,7 @@ export function ParticipantPicker({
           placeholder="Search team member…"
           aria-label="Search team members"
         />
-        <button type="button" className="desk-picker-all" onClick={() => setIds(allOn ? [] : members.map((m) => m.id))}>
+        <button type="button" className="desk-picker-all" onClick={() => setIds(allOn ? [] : members.filter(m=>m.active!==false).map((m) => m.id))}>
           {allOn ? 'Clear all' : 'Select all'}
         </button>
       </div>
@@ -83,6 +84,7 @@ export function ParticipantPicker({
                 type="checkbox"
                 value={member.id}
                 checked={on}
+                disabled={member.active===false && !on}
                 onChange={() =>
                   setIds((current) =>
                     on ? current.filter((id) => id !== member.id) : [...current, member.id],
