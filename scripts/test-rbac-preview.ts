@@ -64,6 +64,36 @@ async function main() {
     assert(a.roles.includes('staff')&&b.roles.includes('staff'))
     assert(a.groups.includes(tag+' Engineering')&&b.groups.includes(tag+' Engineering'))
     assert(a.id!==b.id,'Distinct people must have distinct identities')
+    const workspace = (session: string, path: string, body?: object) =>
+      app.request('http://localhost:8788/api/account/workspace' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { origin: 'http://localhost:8788', 'content-type': 'application/json', cookie: 'nhih_session=' + session },
+        body: body && JSON.stringify(body),
+      })
+    assert.equal((await workspace(sessions[0], '/' + secondGroup)).status, 403)
+    assert.equal((await workspace(sessions[0], '/' + secondGroup + '/documents', {
+      title: 'Other team workbook', url: 'https://example.invalid/book', task: null,
+    })).status, 403)
+    assert.equal((await workspace(sessions[0], '/' + group + '/tasks', {
+      title: 'Unauthorized task', owner: a.id, due: '2026-12-04',
+    })).status, 403)
+    await db.query('INSERT INTO auth_group_members(group_id,account_id) VALUES($1,$2)',[group,inviter])
+    const created = await workspace(managerSession, '/' + group + '/tasks', {
+      title: 'Validate facility submissions', owner: a.id, due: '2026-12-04',
+    })
+    assert.equal(created.status, 201)
+    const task = (await created.json()).id
+    assert.equal((await workspace(sessions[1], '/tasks/' + task + '/update', {
+      status: 'Blocked', note: 'Awaiting one submission',
+    })).status, 200)
+    assert.equal((await workspace(sessions[1], '/' + group + '/documents', {
+      title: 'Validation workbook', url: 'https://example.invalid/book', task,
+    })).status, 201)
+    const personal = await (await workspace(sessions[0], '')).json()
+    assert.equal(personal.tasks[0].status, 'Blocked')
+    const team = await (await workspace(sessions[1], '/' + group)).json()
+    assert.equal(team.tasks[0].updates[0].note, 'Awaiting one submission')
+    assert.equal(team.documents[0].task_id, task)
     const peers=await directory(sessions[0])
     assert(peers.some(x=>x.id===b.id))
     const message=await send(sessions[0],b.id,'Private test message')
@@ -82,6 +112,9 @@ async function main() {
     assert(revoked,'Logout must revoke session')
     console.log('PASS: activation single use; same-group distinct staff; combined manager roles; login; messaging privacy; unread/read; logout')
   } finally {
+    await db.query('DELETE FROM workspace_documents WHERE group_id IN ($1,$2)',[group,secondGroup])
+    await db.query('DELETE FROM workspace_task_updates WHERE task_id IN (SELECT id FROM workspace_tasks WHERE group_id IN ($1,$2))',[group,secondGroup])
+    await db.query('DELETE FROM workspace_tasks WHERE group_id IN ($1,$2)',[group,secondGroup])
     await db.query('DELETE FROM auth_invitations WHERE member_id=ANY($1::text[])',[participants.map(x=>x.id)])
     await db.query('DELETE FROM direct_messages WHERE sender_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[])) OR recipient_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
     await db.query('DELETE FROM auth_audit WHERE actor_id IN (SELECT id FROM auth_accounts WHERE member_id=ANY($1::text[])) OR target_id IN (SELECT id::text FROM auth_accounts WHERE member_id=ANY($1::text[]))',[participants.map(x=>x.id)])
