@@ -17,7 +17,7 @@ function validate<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 const tasksSql = `
-  SELECT t.id, t.title, t.due_on::text, t.status, p.full_name AS owner,
+  SELECT t.id, t.owner_id, t.title, t.due_on::text, t.status, p.full_name AS owner,
     COALESCE((SELECT json_agg(history ORDER BY history.id DESC) FROM (
       SELECT u.id, u.status, u.note, u.created_at, author.full_name
       FROM workspace_task_updates u
@@ -55,8 +55,20 @@ export function registerTeamWorkspace(api: Hono) {
       db.query(`SELECT d.id,d.title,d.url,d.task_id,d.created_at,p.full_name
         FROM workspace_documents d JOIN auth_accounts a ON a.id=d.author_id
         JOIN staff_profiles p ON p.member_id=a.member_id WHERE d.group_id=$1 ORDER BY d.created_at DESC`, [group]),
-      db.query(`SELECT a.id,p.full_name FROM auth_group_members m JOIN auth_accounts a ON a.id=m.account_id
-        JOIN staff_profiles p ON p.member_id=a.member_id WHERE m.group_id=$1 AND a.enabled AND p.active ORDER BY p.full_name`, [group]),
+      db.query(`SELECT a.id,p.member_id,p.full_name,p.job_title,
+          CASE WHEN NOT p.active THEN 'Inactive'
+               WHEN a.enabled THEN 'Account enabled'
+               WHEN a.id IS NOT NULL THEN 'Account disabled'
+               ELSE 'Awaiting activation' END AS account_status,
+          (p.active AND COALESCE(a.enabled,false)) AS assignable
+        FROM staff_profiles p
+        LEFT JOIN auth_accounts a ON a.member_id=p.member_id
+        WHERE EXISTS (SELECT 1 FROM auth_group_members m WHERE m.group_id=$1 AND m.account_id=a.id)
+          OR (a.id IS NULL AND EXISTS (
+            SELECT 1 FROM auth_invitations i WHERE i.member_id=p.member_id AND i.group_id=$1
+              AND i.revoked_at IS NULL
+          ))
+        ORDER BY p.full_name,p.member_id`, [group]),
     ])
     return c.json({ tasks: tasks.rows, documents: documents.rows, members: members.rows })
   })
