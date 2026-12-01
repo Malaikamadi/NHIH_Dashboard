@@ -32,6 +32,8 @@ import * as staff from './staff'
 import * as accounts from './account-auth'
 import * as chat from './direct-messages'
 import * as activation from './staff-activation'
+import { getPostgresPool } from './postgres'
+import { newSessionToken, sessionTokenHash } from './auth-crypto'
 import { accountPage } from './account-pages'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
@@ -479,6 +481,65 @@ api.post('/account/login',async c=>{
   return c.json(await accounts.identity(token))
 })
 api.get('/account/me',async c=>c.json(await accounts.identity(getCookie(c,'nhih_session')??'')))
+
+async function invitationAdmin(token: string) {
+  const actor = await accounts.identity(token)
+  if (!actor.roles.includes('super_admin')) throw new HttpError(403, 'Administrator access required')
+  return actor
+}
+
+api.get('/account/invitations', async c => {
+  await invitationAdmin(getCookie(c, 'nhih_session') ?? '')
+  const staff = await getPostgresPool().query(`
+    SELECT p.member_id, p.full_name, p.job_title
+    FROM staff_profiles p
+    WHERE p.active AND NOT EXISTS (SELECT 1 FROM auth_accounts a WHERE a.member_id = p.member_id)
+    ORDER BY p.full_name, p.member_id
+  `)
+  return c.json(staff.rows)
+})
+
+api.post('/account/invitations', async c => {
+  const actor = await invitationAdmin(getCookie(c, 'nhih_session') ?? '')
+  const input = await readBody(c, z.object({
+    memberId: z.string().trim().min(1).max(200),
+    email: z.string().trim().email().max(254),
+    group: z.string().trim().min(1).max(100),
+  }).strict())
+  const token = newSessionToken()
+  const db = await getPostgresPool().connect()
+  try {
+    await db.query('BEGIN')
+    const profile = await db.query('SELECT member_id FROM staff_profiles WHERE member_id=$1 AND active FOR UPDATE', [input.memberId])
+    if (!profile.rowCount) throw new HttpError(404, 'Active staff profile required')
+    const existing = await db.query('SELECT id FROM auth_accounts WHERE member_id=$1', [input.memberId])
+    if (existing.rowCount) throw new HttpError(409, 'This staff member already has an account')
+    await db.query('INSERT INTO auth_groups (id,name) VALUES (gen_random_uuid(),$1) ON CONFLICT DO NOTHING', [input.group])
+    await db.query(`
+      UPDATE auth_invitations SET revoked_at=now()
+      WHERE member_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL
+    `, [input.memberId])
+    const result = await db.query(`
+      INSERT INTO auth_invitations (id,member_id,email,token_hash,roles,group_id,created_by,expires_at)
+      SELECT gen_random_uuid(),$1,$2,$3,ARRAY['staff'],id,$4,now()+interval '48 hours'
+      FROM auth_groups WHERE lower(name)=lower($5)
+      RETURNING id,expires_at
+    `, [input.memberId, input.email, sessionTokenHash(token), actor.id, input.group])
+    const invitation = result.rows[0]
+    await db.query(`
+      INSERT INTO auth_audit (actor_id,action,target_type,target_id)
+      VALUES ($1,'staff_invite','invitation',$2)
+    `, [actor.id, invitation.id])
+    await db.query('COMMIT')
+    return c.json({ path: '/api/account/activation#' + token, expiresAt: invitation.expires_at }, 201)
+  } catch (error) {
+    await db.query('ROLLBACK')
+    throw error
+  } finally {
+    db.release()
+  }
+})
+
 api.post('/account/logout',async c=>{
   await accounts.logout(getCookie(c,'nhih_session')??'')
   deleteCookie(c,'nhih_session',{path:'/',secure:true})
