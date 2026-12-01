@@ -21,4 +21,8 @@ CREATE TABLE IF NOT EXISTS direct_messages (
 CREATE INDEX IF NOT EXISTS direct_messages_sender ON direct_messages(sender_id,recipient_id,id DESC);
 CREATE INDEX IF NOT EXISTS direct_messages_recipient ON direct_messages(recipient_id,sender_id,id DESC);
 CREATE INDEX IF NOT EXISTS direct_messages_unread ON direct_messages(recipient_id) WHERE read_at IS NULL;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS reply_to bigint REFERENCES direct_messages(id) ON DELETE SET NULL;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS sender_hidden boolean NOT NULL DEFAULT false;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS recipient_hidden boolean NOT NULL DEFAULT false;
 COMMIT;
