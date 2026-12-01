@@ -32,7 +32,7 @@ export async function history(token: string, peer: string, before?: string) {
   return (await getPostgresPool().query(
     `SELECT id::text,sender_id,recipient_id,body,created_at,read_at FROM direct_messages
      WHERE ((sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1))
-     AND ($3::bigint IS NULL OR id<$3::bigint) ORDER BY id DESC LIMIT 50`,
+     AND ($3::bigint IS NULL OR id<$3::bigint) ORDER BY direct_messages.id DESC LIMIT 50`,
     [self,peer,before??null])).rows
 }
 export async function send(token: string, peer: string, body: string) {
