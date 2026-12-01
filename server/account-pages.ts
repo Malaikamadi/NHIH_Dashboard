@@ -25,6 +25,9 @@ body.workspace main{margin:24px auto;max-width:1120px}
 .team-actions button{width:auto}
 </style></head><body><main><header><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1>NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2>${activate?'Activate your account':'Sign in'}</h2><p>${activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"><label for="username">Username</label><input id="username" autocomplete="username" required minlength="3" maxlength="100"><label for="password">Password</label><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024">${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':''}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><h2 id="name"></h2><p id="role"></p><p id="groups"></p><p id="permissions"></p><nav class="workspace-nav" aria-label="Staff workspace"><button type="button" data-panel="personal" aria-current="true">My Workspace</button><button type="button" data-panel="teamPanel">Team Workspace</button><button type="button" data-panel="messagesPanel">Messages</button><button type="button" data-panel="admin" hidden>Hub Management</button></nav><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl><div><dt>Staff member</dt><dd id="personalName"></dd></div><div><dt>Designation</dt><dd id="personalTitle"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl><h3>My assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div></article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
 <p id="teamStatus" role="status"></p><p id="teamOverview"></p>
+<section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
+<div id="sessionTools" class="team-actions"></div><p id="sessionFilter" role="status"></p></section>
+<details id="teamRoster" open hidden><summary id="rosterTitle">Team roster</summary><div id="rosterMembers" class="work-list"></div></details>
 <div class="team-actions"><button id="showTask" hidden>New task</button><button id="showDocument" hidden>Share document</button></div>
 <form id="teamTaskForm" hidden><label for="taskTitle">Deliverable</label><input id="taskTitle" maxlength="200" required><label for="taskOwner">Assignee</label><select id="taskOwner" required></select><label for="taskDue">Due date</label><input id="taskDue" type="date" required><button>Create task</button></form>
 <form id="teamDocumentForm" hidden><label for="documentTitle">Document title</label><input id="documentTitle" maxlength="200" required><label for="documentUrl">HTTPS document link</label><input id="documentUrl" type="url" maxlength="2048" required><label for="documentTask">Related task</label><select id="documentTask"></select><button>Share link</button></form>
@@ -59,6 +62,69 @@ const addDocument = document.getElementById('showDocument');
 let canAssign = false;
 let teamLoad = 0;
 
+function renderWorkingSession(data, tasks) {
+  const panel = document.getElementById('workingSession');
+  const tools = document.getElementById('sessionTools');
+  const label = document.getElementById('sessionFilter');
+  const today = new Date().toLocaleDateString('en-CA', {timeZone:'Africa/Freetown'});
+  const open = task => task.status !== 'Done';
+  const blocked = task => task.status === 'Blocked';
+  const due = task => open(task) && task.due_on <= today;
+  const mine = task => open(task) && task.owner_id === current.id;
+  const linked = task => data.documents.some(doc => doc.task_id === task.id);
+  const role = current.job_title.toLowerCase();
+  let name = 'Team working session';
+  let purpose = 'Review open work, record progress, and resolve blockers.';
+  let actions = [['My open work', mine], ['Blockers', blocked]];
+  if (/engineer|\\bict\\b|digital health/.test(role)) {
+    name = 'Technical working session';
+    purpose = 'Review active technical work, resolve blockers, and open supporting files.';
+    actions = [['In progress', task => task.status === 'In progress'], ['Technical blockers', blocked], ['Tasks with files', linked]];
+  } else if (/analyst|scientist|m&e|public health/.test(role)) {
+    name = 'Analysis and review session';
+    purpose = 'Review active analysis and find tasks with linked workbooks or reports.';
+    actions = [['Analysis in progress', task => task.status === 'In progress'], ['Supporting files', linked], ['Blockers', blocked]];
+  } else if (/operations|program lead/.test(role)) {
+    name = 'Delivery working session';
+    purpose = 'Review deadlines and blockers before coordinating the next round of work.';
+    actions = [['Due or overdue', due], ['Escalations', blocked], ['My open work', mine]];
+  }
+  document.getElementById('sessionTitle').textContent = name;
+  document.getElementById('sessionPurpose').textContent = purpose;
+  tools.replaceChildren();
+  for (const [title, filter] of [['All tasks', () => true], ...actions]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const matching = data.tasks.filter(filter);
+    button.textContent = title + ' (' + matching.length + ')';
+    button.setAttribute('aria-pressed', String(title === 'All tasks'));
+    button.onclick = () => {
+      for (const control of tools.children) control.setAttribute('aria-pressed', String(control === button));
+      label.textContent = title + ' · ' + matching.length + ' shown';
+      renderTasks(tasks, matching);
+    };
+    tools.append(button);
+  }
+  label.textContent = '';
+  panel.hidden = false;
+}
+
+function renderTeamRoster(members) {
+  const roster = document.getElementById('teamRoster');
+  const list = document.getElementById('rosterMembers');
+  document.getElementById('rosterTitle').textContent = 'Team roster (' + members.length + ')';
+  list.replaceChildren();
+  for (const member of members) {
+    const row = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = member.full_name;
+    row.append(name, paragraph(member.job_title + ' · ' + member.account_status));
+    list.append(row);
+  }
+  if (!members.length) list.append(paragraph('No team members recorded.'));
+  roster.hidden = false;
+}
+
 function setOptions(select, options) {
   select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
 }
@@ -91,7 +157,23 @@ function renderTasks(container, tasks) {
     submit.textContent = 'Post update';
     const result = paragraph('');
     result.setAttribute('role', 'status');
-    form.append(select, note, submit, result);
+    const tool = document.createElement('select');
+    tool.setAttribute('aria-label', 'Progress update template');
+    const role = current.job_title.toLowerCase();
+    const templates = /engineer|ict|digital health/.test(role)
+      ? [['Validation check', 'Dataset or system checked:\\nValidation result:\\nExceptions and next action:'],
+         ['Technical handoff', 'Change completed:\\nHow to verify:\\nOpen issues:']]
+      : /analyst|scientist|m&e|public health/.test(role)
+        ? [['Evidence review', 'Source and reporting period:\\nFinding:\\nLimitations and follow-up:']]
+        : [['Delivery review', 'Decision or progress:\\nNext action and owner:\\nDeadline or escalation:']];
+    setOptions(tool, [['', 'Choose an update template'], ...templates.map(([label, value]) => [value, label])]);
+    tool.onchange = () => {
+      if (!tool.value) return;
+      note.value = [note.value.trim(), tool.value].filter(Boolean).join('\\n\\n');
+      tool.value = '';
+      note.focus();
+    };
+    form.append(select, tool, note, submit, result);
     form.onsubmit = async event => {
       event.preventDefault();
       submit.disabled = true;
@@ -136,6 +218,8 @@ async function loadTeam() {
   const overview = document.getElementById('teamOverview');
   addTask.hidden = addDocument.hidden = true;
   teamTaskForm.hidden = teamDocumentForm.hidden = true;
+  document.getElementById('teamRoster').hidden = true;
+  document.getElementById('workingSession').hidden = true;
   docs.replaceChildren();
   tasks.replaceChildren();
   overview.textContent = '';
@@ -148,10 +232,13 @@ async function loadTeam() {
     overview.textContent = data.tasks.filter(task => task.status !== 'Done').length + ' open · ' +
       data.tasks.filter(task => task.status === 'Blocked').length + ' blocked · ' +
       data.documents.length + ' documents';
-    addTask.hidden = !canAssign || !data.members.length;
+    const assignees = data.members.filter(member => member.assignable);
+    addTask.hidden = !canAssign || !assignees.length;
     addDocument.hidden = false;
-    setOptions(document.getElementById('taskOwner'), data.members.map(member => [member.id, member.full_name]));
+    setOptions(document.getElementById('taskOwner'), assignees.map(member => [member.id, member.full_name]));
     setOptions(document.getElementById('documentTask'), [['', 'No related task'], ...data.tasks.map(task => [task.id, task.title])]);
+    renderTeamRoster(data.members);
+    renderWorkingSession(data, tasks);
     renderTasks(tasks, data.tasks);
     if (!data.documents.length) docs.append(paragraph('No documents shared yet.'));
     for (const doc of data.documents) {
