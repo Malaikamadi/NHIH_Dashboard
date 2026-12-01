@@ -6,7 +6,7 @@ try {
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto('http://localhost:8788/api/account/sign-in')
-  await page.getByRole('heading',{name:'NHIH Staff Access'}).waitFor()
+  await page.getByRole('heading',{name:'NHIH Connect'}).waitFor()
   await page.getByLabel('Username',{exact:true}).fill('nonexistent-preview-user')
   await page.getByLabel('Password',{exact:true}).fill('InvalidPreviewPassword123')
   await page.getByRole('button',{name:'Sign in',exact:true}).click()
