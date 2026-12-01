@@ -35,6 +35,7 @@ import * as activation from './staff-activation'
 import { getPostgresPool } from './postgres'
 import { newSessionToken, sessionTokenHash } from './auth-crypto'
 import { accountPage } from './account-pages'
+import { registerTeamWorkspace } from './team-workspace'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
 
@@ -481,6 +482,7 @@ api.post('/account/login',async c=>{
   return c.json(await accounts.identity(token))
 })
 api.get('/account/me',async c=>c.json(await accounts.identity(getCookie(c,'nhih_session')??'')))
+registerTeamWorkspace(api)
 
 async function invitationAdmin(token: string) {
   const actor = await accounts.identity(token)
