@@ -1,0 +1,104 @@
+import type { Hono } from 'hono'
+import { getCookie } from 'hono/cookie'
+import { z } from 'zod'
+import { identity } from './account-auth'
+import { HttpError } from './errors'
+import { getPostgresPool } from './postgres'
+
+const uuid = z.string().uuid()
+const title = z.string().trim().min(1).max(200)
+const status = z.enum(['To do', 'In progress', 'Blocked', 'Done'])
+const documentUrl = z.string().trim().max(2048).url().refine(value => new URL(value).protocol === 'https:')
+
+function validate<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value)
+  if (!result.success) throw new HttpError(400, 'Check the workspace fields and try again')
+  return result.data
+}
+
+const tasksSql = `
+  SELECT t.id, t.title, t.due_on::text, t.status, p.full_name AS owner,
+    COALESCE((SELECT json_agg(history ORDER BY history.id DESC) FROM (
+      SELECT u.id, u.status, u.note, u.created_at, author.full_name
+      FROM workspace_task_updates u
+      JOIN auth_accounts account ON account.id=u.author_id
+      JOIN staff_profiles author ON author.member_id=account.member_id
+      WHERE u.task_id=t.id ORDER BY u.id DESC LIMIT 20
+    ) history), '[]'::json) AS updates
+  FROM workspace_tasks t
+  JOIN auth_accounts a ON a.id=t.owner_id
+  JOIN staff_profiles p ON p.member_id=a.member_id
+`
+
+export function registerTeamWorkspace(api: Hono) {
+  api.get('/account/workspace', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const db = getPostgresPool()
+    const [groups, tasks] = await Promise.all([
+      db.query(`SELECT g.id,g.name FROM auth_groups g JOIN auth_group_members m ON m.group_id=g.id
+                WHERE m.account_id=$1 ORDER BY g.name`, [actor.id]),
+      db.query(tasksSql + ` WHERE t.owner_id=$1 AND EXISTS (
+        SELECT 1 FROM auth_group_members m WHERE m.group_id=t.group_id AND m.account_id=$1
+      ) ORDER BY t.due_on,t.title`, [actor.id]),
+    ])
+    return c.json({ groups: groups.rows, tasks: tasks.rows, canAssign: actor.roles.includes('super_admin') })
+  })
+
+  api.get('/account/workspace/:group', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const group = validate(uuid, c.req.param('group'))
+    const db = getPostgresPool()
+    const member = await db.query('SELECT 1 FROM auth_group_members WHERE group_id=$1 AND account_id=$2', [group, actor.id])
+    if (!member.rowCount) throw new HttpError(403, 'Team membership required')
+    const [tasks, documents, members] = await Promise.all([
+      db.query(tasksSql + ' WHERE t.group_id=$1 ORDER BY t.due_on,t.title', [group]),
+      db.query(`SELECT d.id,d.title,d.url,d.task_id,d.created_at,p.full_name
+        FROM workspace_documents d JOIN auth_accounts a ON a.id=d.author_id
+        JOIN staff_profiles p ON p.member_id=a.member_id WHERE d.group_id=$1 ORDER BY d.created_at DESC`, [group]),
+      db.query(`SELECT a.id,p.full_name FROM auth_group_members m JOIN auth_accounts a ON a.id=m.account_id
+        JOIN staff_profiles p ON p.member_id=a.member_id WHERE m.group_id=$1 AND a.enabled AND p.active ORDER BY p.full_name`, [group]),
+    ])
+    return c.json({ tasks: tasks.rows, documents: documents.rows, members: members.rows })
+  })
+
+  api.post('/account/workspace/:group/tasks', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    if (!actor.roles.includes('super_admin')) throw new HttpError(403, 'Administrator access required')
+    const group = validate(uuid, c.req.param('group'))
+    const input = validate(z.object({ title, owner: uuid, due: z.iso.date() }), await c.req.json().catch(() => null))
+    const result = await getPostgresPool().query(`INSERT INTO workspace_tasks(group_id,owner_id,title,due_on)
+      SELECT m.group_id,m.account_id,$4,$5 FROM auth_group_members m
+      JOIN auth_accounts a ON a.id=m.account_id JOIN staff_profiles p ON p.member_id=a.member_id
+      WHERE m.group_id=$1 AND m.account_id=$2 AND a.enabled AND p.active
+      AND EXISTS (SELECT 1 FROM auth_group_members admin WHERE admin.group_id=$1 AND admin.account_id=$3)
+      RETURNING id`, [group, input.owner, actor.id, input.title, input.due])
+    if (!result.rowCount) throw new HttpError(403, 'Select an active member of your team')
+    return c.json(result.rows[0], 201)
+  })
+
+  api.post('/account/workspace/tasks/:task/update', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const task = validate(uuid, c.req.param('task'))
+    const input = validate(z.object({ status, note: z.string().trim().min(1).max(2000) }), await c.req.json().catch(() => null))
+    const result = await getPostgresPool().query(`WITH updated AS (
+      UPDATE workspace_tasks t SET status=$3 WHERE t.id=$1 AND EXISTS (
+        SELECT 1 FROM auth_group_members m WHERE m.group_id=t.group_id AND m.account_id=$2
+      ) RETURNING id
+    ) INSERT INTO workspace_task_updates(task_id,author_id,status,note)
+      SELECT id,$2,$3,$4 FROM updated RETURNING id`, [task, actor.id, input.status, input.note])
+    if (!result.rowCount) throw new HttpError(404, 'Task unavailable')
+    return c.json({ ok: true })
+  })
+
+  api.post('/account/workspace/:group/documents', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const group = validate(uuid, c.req.param('group'))
+    const input = validate(z.object({ title, url: documentUrl, task: uuid.nullable() }), await c.req.json().catch(() => null))
+    const result = await getPostgresPool().query(`INSERT INTO workspace_documents(group_id,author_id,task_id,title,url)
+      SELECT $1,$2,$3,$4,$5 FROM auth_group_members m WHERE m.group_id=$1 AND m.account_id=$2
+        AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM workspace_tasks t WHERE t.id=$3 AND t.group_id=m.group_id))
+      RETURNING id`, [group, actor.id, input.task, input.title, input.url])
+    if (!result.rowCount) throw new HttpError(403, 'Select a task in your team')
+    return c.json(result.rows[0], 201)
+  })
+}
