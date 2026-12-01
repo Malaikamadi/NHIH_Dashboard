@@ -1,0 +1,189 @@
+import type { Hono, Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { getCookie } from 'hono/cookie'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { identity } from './account-auth'
+import { getPostgresPool } from './postgres'
+import { HttpError } from './errors'
+
+const pageInput = z.object({ document: z.string().uuid(), page: z.number().int().min(1) })
+const prefix = '/account/workspace/:group/live'
+
+const run = promisify(execFile)
+let renderingPdf = false
+
+async function renderFile(file: File) {
+  const bytes = Buffer.from(await file.arrayBuffer())
+  const mime = bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? 'image/png'
+    : bytes.subarray(0, 3).equals(Buffer.from([255,216,255])) ? 'image/jpeg'
+    : bytes.toString('ascii',0,4) === 'RIFF' && bytes.toString('ascii',8,12) === 'WEBP' ? 'image/webp' : null
+  if (mime) return [{ mime, bytes }]
+  if (bytes.toString('ascii',0,5) !== '%PDF-') throw new HttpError(400, 'Choose a PDF, PNG, JPEG or WebP file')
+  if (renderingPdf) throw new HttpError(429, 'Another PDF is being prepared. Try again shortly.')
+  renderingPdf = true
+  let directory: string | undefined
+  try {
+    directory = await mkdtemp(join(tmpdir(), 'nhih-pdf-'))
+    const source = join(directory, 'upload.pdf')
+    await writeFile(source, bytes)
+    await run('pdftoppm', ['-l','41','-scale-to','1400','-jpeg',source,join(directory,'page')], { timeout: 30000 })
+    const files = (await readdir(directory)).filter(name => /^page-[0-9]+[.]jpg$/.test(name))
+      .sort((a,b) => a.localeCompare(b, 'en', { numeric: true }))
+    if (!files.length || files.length > 40) throw new HttpError(400, 'Choose a PDF with up to 40 pages')
+    const pages = await Promise.all(files.map(async name => ({mime:'image/jpeg', bytes:await readFile(join(directory!, name))})))
+    if (pages.reduce((total, page) => total + page.bytes.length, 0) > 15 * 1024 * 1024) {
+      throw new HttpError(400, 'The rendered PDF is too large')
+    }
+    return pages
+  } catch (error) {
+    if (error instanceof HttpError) throw error
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new HttpError(503, 'PDF rendering is unavailable on this server')
+    throw new HttpError(400, 'Could not render the PDF')
+  } finally {
+    renderingPdf = false
+    if (directory) await rm(directory, {recursive:true, force:true})
+  }
+}
+
+export function registerLiveRoom(api: Hono) {
+  async function access(c: Context) {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const group = z.string().uuid().safeParse(c.req.param('group'))
+    if (!group.success) throw new HttpError(400, 'Invalid team')
+    const db = getPostgresPool()
+    const member = await db.query('SELECT 1 FROM auth_group_members WHERE group_id=$1 AND account_id=$2', [group.data, actor.id])
+    if (!member.rowCount) throw new HttpError(403, 'Team membership required')
+    return { db, group: group.data, actor: actor.id }
+  }
+
+  api.post(prefix + '/join', async c => {
+    const { db, group, actor } = await access(c)
+    await db.query(`WITH room AS (
+      INSERT INTO live_rooms(group_id,presenter) VALUES($1,$2)
+      ON CONFLICT(group_id) DO UPDATE SET presenter=CASE WHEN EXISTS (
+        SELECT 1 FROM live_attendance a WHERE a.room=live_rooms.id AND a.account=live_rooms.presenter
+          AND a.seen>now()-interval '30 seconds'
+      ) THEN live_rooms.presenter ELSE excluded.presenter END RETURNING id
+    ) INSERT INTO live_attendance(room,account) SELECT id,$2 FROM room
+      ON CONFLICT(room,account) DO UPDATE SET seen=now()`, [group, actor])
+    return c.json({ ok: true })
+  })
+
+  api.post(prefix + '/leave', async c => {
+    const { db, group, actor } = await access(c)
+    await db.query('DELETE FROM live_attendance USING live_rooms r WHERE room=r.id AND r.group_id=$1 AND account=$2', [group, actor])
+    return c.json({ ok: true })
+  })
+
+  api.post(prefix + '/state', async c => {
+    const { db, group, actor } = await access(c)
+    const result = await db.query(`WITH presence AS (
+      UPDATE live_attendance a SET seen=now() FROM live_rooms r
+      WHERE a.room=r.id AND r.group_id=$1 AND a.account=$2 RETURNING a.room
+    ) SELECT r.id,r.document,r.page,r.reviewing,r.presenter,r.presenter=$2 AS controls,
+      (SELECT max(page) FROM live_pages WHERE room=r.id AND document=r.document) AS pages,
+      (SELECT name FROM live_pages WHERE room=r.id AND document=r.document AND page=r.page) AS name
+    FROM live_rooms r JOIN presence p ON p.room=r.id`, [group, actor])
+    const room = result.rows[0]
+    if (!room) throw new HttpError(409, 'Join the session first')
+    const [people, comments] = await Promise.all([
+      db.query(`SELECT a.account,p.full_name FROM live_attendance a JOIN auth_accounts u ON u.id=a.account
+        JOIN staff_profiles p ON p.member_id=u.member_id JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=$2
+        WHERE a.room=$1 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active ORDER BY p.full_name`, [room.id, group]),
+      db.query(`SELECT c.id,c.document,c.page,c.body,p.full_name,d.name FROM live_comments c
+        JOIN auth_accounts u ON u.id=c.author JOIN staff_profiles p ON p.member_id=u.member_id
+        JOIN live_pages d USING(room,document,page) WHERE c.room=$1 ORDER BY c.id DESC LIMIT 250`, [room.id]),
+    ])
+    return c.json({ ...room, people: people.rows, comments: comments.rows })
+  })
+
+  api.post(prefix + '/present', bodyLimit({maxSize: 11 * 1024 * 1024,
+    onError: c => c.json({error:'Choose a file under 10 MB'},413),
+  }), async c => {
+    const { db, group, actor } = await access(c)
+    const allowed = await db.query(`SELECT 1 FROM live_rooms r JOIN live_attendance a ON a.room=r.id
+      WHERE r.group_id=$1 AND r.presenter=$2 AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [group, actor])
+    if (!allowed.rowCount) throw new HttpError(403, 'Presenter access required')
+    const file = (await c.req.parseBody())?.file
+    if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) throw new HttpError(400, 'Choose a file under 10 MB')
+    const pages = await renderFile(file)
+    const name = file.name.slice(0,255)
+    const client = await db.connect()
+    try {
+      await client.query('BEGIN')
+      const { rows } = await client.query(`SELECT id FROM live_rooms r WHERE group_id=$1 AND presenter=$2
+        AND EXISTS (SELECT 1 FROM live_attendance WHERE room=r.id AND account=$2 AND seen>now()-interval '30 seconds')
+        FOR UPDATE`, [group, actor])
+      if (!rows.length) throw new HttpError(403, 'Presenter access required')
+      const room = rows[0].id
+      const document = randomUUID()
+      for (const [index, page] of pages.entries()) {
+        await client.query('INSERT INTO live_pages VALUES($1,$2,$3,$4,$5,$6)', [room, document, index + 1, name, page.mime, page.bytes])
+      }
+      await client.query('UPDATE live_rooms SET document=$2,page=1,reviewing=false WHERE id=$1', [room, document])
+      await client.query('COMMIT')
+      return c.json({ ok: true }, 201)
+    } catch (error) {
+      await client.query('ROLLBACK')
+      throw error
+    } finally {
+      client.release()
+    }
+  })
+
+  api.get(prefix + '/page/:document/:page', async c => {
+    const { db, group, actor } = await access(c)
+    const input = pageInput.safeParse({ document: c.req.param('document'), page: Number(c.req.param('page')) })
+    if (!input.success) throw new HttpError(400, 'Invalid page')
+    const { rows } = await db.query(`SELECT p.mime,p.bytes FROM live_pages p JOIN live_rooms r ON r.id=p.room
+      JOIN live_attendance a ON a.room=r.id
+      WHERE r.group_id=$1 AND a.account=$2 AND a.seen>now()-interval '30 seconds'
+      AND p.document=$3 AND p.page=$4`, [group, actor, input.data.document, input.data.page])
+    if (!rows.length) throw new HttpError(404, 'Page unavailable')
+    return new Response(new Uint8Array(rows[0].bytes), { headers: { 'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff' } })
+  })
+
+  api.post(prefix + '/stage', async c => {
+    const { db, group, actor } = await access(c)
+    const input = pageInput.extend({ reviewing: z.boolean() }).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) throw new HttpError(400, 'Invalid page')
+    const { document, page, reviewing } = input.data
+    const result = await db.query(`UPDATE live_rooms r SET document=$3,page=$4,reviewing=$5
+      WHERE group_id=$1 AND presenter=$2 AND EXISTS (SELECT 1 FROM live_attendance WHERE room=r.id AND account=$2 AND seen>now()-interval '30 seconds')
+      AND EXISTS (SELECT 1 FROM live_pages WHERE room=r.id AND document=$3 AND page=$4)`, [group, actor, document, page, reviewing])
+    if (!result.rowCount) throw new HttpError(403, 'Presenter access required')
+    return c.json({ ok: true })
+  })
+
+  api.post(prefix + '/handoff', async c => {
+    const { db, group, actor } = await access(c)
+    const input = z.object({ account:z.string().uuid() }).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) throw new HttpError(400, 'Choose a participant')
+    const result = await db.query(`UPDATE live_rooms r SET presenter=$3 WHERE r.group_id=$1 AND r.presenter=$2
+      AND EXISTS (SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds')
+      AND EXISTS (SELECT 1 FROM live_attendance a JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=r.group_id
+        JOIN auth_accounts u ON u.id=a.account JOIN staff_profiles p ON p.member_id=u.member_id
+        WHERE a.room=r.id AND a.account=$3 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active)`, [group, actor, input.data.account])
+    if (!result.rowCount) throw new HttpError(403, 'Only the presenter can pass control to a joined participant')
+    return c.json({ ok: true })
+  })
+
+  api.post(prefix + '/comment', async c => {
+    const { db, group, actor } = await access(c)
+    const input = pageInput.extend({ body: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) throw new HttpError(400, 'Enter a comment')
+    const { document, page, body } = input.data
+    const result = await db.query(`INSERT INTO live_comments(room,document,page,author,body)
+      SELECT r.id,$3,$4,$2,$5 FROM live_rooms r JOIN live_attendance a ON a.room=r.id
+      JOIN live_pages p ON p.room=r.id AND p.document=$3 AND p.page=$4
+      WHERE r.group_id=$1 AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [group, actor, document, page, body])
+    if (!result.rowCount) throw new HttpError(403, 'Join the session first')
+    return c.json({ ok: true }, 201)
+  })
+}
