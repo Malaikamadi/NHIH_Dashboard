@@ -6,6 +6,8 @@ import { activate } from '../server/staff-activation'
 import { login, identity, logout } from '../server/account-auth'
 import { directory, send, history, markRead } from '../server/direct-messages'
 
+import { app } from '../server/app'
+
 async function main() {
   const url=new URL(process.env.DATABASE_URL ?? '')
   if (url.pathname!=='/nhih_staff_preview'|| !['127.0.0.1','localhost'].includes(url.hostname)||process.env.NHIH_ACCOUNTS_PREVIEW!=='1'||process.env.PERSISTENCE!=='postgres') throw new Error('Refusing to test outside isolated preview')
@@ -27,14 +29,31 @@ async function main() {
       [inviter,participants[2].id,tag+'inviter',await temporaryHash('Temporary!'+newSessionToken())])
     await db.query("INSERT INTO auth_account_roles(account_id,role) VALUES($1,'super_admin'),($1,'operations_manager')",[inviter])
     await db.query('INSERT INTO auth_group_members(group_id,account_id) VALUES($1,$2)',[secondGroup,inviter])
-    const tokens=[newSessionToken(),newSessionToken()]
+    const tokens=[newSessionToken()]
     const email=['test-alpha@example.invalid','test-beta@example.invalid']
-    for(let i=0;i<2;i++) {
+    for(let i=0;i<1;i++) {
       await db.query(`INSERT INTO auth_invitations(id,member_id,email,token_hash,roles,group_id,created_by,expires_at)
         VALUES($1,$2,$3,$4,ARRAY['staff']::text[],$5,$6,now()+interval '1 hour')`,
         [randomUUID(),participants[i].id,email[i],sessionTokenHash(tokens[i]),group,inviter])
       assert.deepEqual(await activate(tokens[i],participants[i].user,'PreviewStrongPassword!'+i),{ok:true})
     }
+    const managerSession=newSessionToken()
+    await db.query("INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[sessionTokenHash(managerSession),inviter])
+    const staffSession=await login(participants[0].user,'PreviewStrongPassword!0')
+    const invite = (session: string) => app.request('http://localhost:8788/api/account/invitations', {
+      method: 'POST',
+      headers: { origin: 'http://localhost:8788', 'content-type': 'application/json', cookie: 'nhih_session=' + session },
+      body: JSON.stringify({ memberId: participants[1].id, email: email[1], group: tag+' Engineering' }),
+    })
+    assert.equal((await invite(staffSession)).status, 403)
+    const first = await invite(managerSession)
+    assert.equal(first.status, 201)
+    const oldToken = (await first.json()).path.split('#')[1]
+    const replacement = await invite(managerSession)
+    assert.equal(replacement.status, 201)
+    const newToken = (await replacement.json()).path.split('#')[1]
+    await assert.rejects(activate(oldToken,participants[1].user,'PreviewStrongPassword!1'), /Invitation invalid or expired/)
+    assert.deepEqual(await activate(newToken,participants[1].user,'PreviewStrongPassword!1'),{ok:true})
     let reused=false
     try{await activate(tokens[0],tag+'duplicate','PreviewStrongPassword!0')}catch{reused=true}
     assert(reused,'Invitation must not be reused')
@@ -52,8 +71,6 @@ async function main() {
     assert(received.some(m=>m.id===message.id&&m.body==='Private test message'))
     const notRecipient=await history(sessions[0],inviter)
     assert(!notRecipient.some(m=>m.id===message.id),'Unrelated conversation must be isolated')
-    const managerSession=newSessionToken()
-    await db.query("INSERT INTO auth_sessions(token_hash,account_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[sessionTokenHash(managerSession),inviter])
     assert(!(await history(managerSession,b.id)).some(m=>m.id===message.id),'Super Admin cannot read private staff messages')
     const unread=await directory(sessions[1])
     assert(unread.find(x=>x.id===a.id)?.unread===1)
