@@ -106,6 +106,19 @@ async function main() {
     assert(unread.find(x=>x.id===a.id)?.unread===1)
     await markRead(sessions[1],a.id,message.id)
     assert((await directory(sessions[1])).find(x=>x.id===a.id)?.unread===0)
+    // Cross decimal boundaries and the 50-message history limit.
+    const sent = [message]
+    for (let i=0;i<65;i++) sent.push(await send(sessions[0],b.id,'Ordering regression '+i))
+    const newest = await history(sessions[1],a.id)
+    assert.deepEqual(newest.map(m=>m.id),sent.slice(-50).reverse().map(m=>m.id))
+    const older = await history(sessions[1],a.id,newest[49].id)
+    assert.deepEqual(older.map(m=>m.id),sent.slice(0,-50).reverse().map(m=>m.id))
+    await markRead(sessions[1],a.id,newest[0].id)
+    assert.equal((await directory(sessions[1])).find(x=>x.id===a.id)?.unread,0)
+    const reply = await send(sessions[1],a.id,'Ordering regression reply')
+    assert.equal((await history(sessions[0],b.id))[0].id,reply.id)
+    await markRead(sessions[0],b.id,reply.id)
+    assert.equal((await directory(sessions[0])).find(x=>x.id===b.id)?.unread,0)
     await logout(sessions[0])
     let revoked=false
     try{await identity(sessions[0])}catch{revoked=true}
