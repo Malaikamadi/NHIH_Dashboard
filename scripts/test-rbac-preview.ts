@@ -88,9 +88,17 @@ async function main() {
     assert.equal((await groupMemberships(staffSession, membership)).status, 403)
     const savedMembership = await groupMemberships(managerSession, membership)
     assert.equal(savedMembership.status, 200)
-    assert.deepEqual(await savedMembership.json(), { added: true })
-    assert.deepEqual(await (await groupMemberships(managerSession, membership)).json(), { added: false })
+    assert.deepEqual(await savedMembership.json(), { added: true, groupId: group })
+    assert.deepEqual(await (await groupMemberships(managerSession, membership)).json(), { added: false, groupId: group })
     const groupDirectory = await (await groupMemberships(managerSession)).json()
+    assert.deepEqual(groupDirectory.groups.slice(0,5).map((entry: { name: string }) => entry.name),
+      ['Data engineering', 'Data analyses', 'Leadership', 'Operations', 'HMIS'])
+    const engineer = groupDirectory.staff.find((person: { member_id: string }) => person.member_id === participants[0].id)
+    assert.equal(engineer.department, 'Data Engineering')
+    assert.equal(engineer.departmentGroup, 'Data engineering')
+    const analyst = groupDirectory.staff.find((person: { member_id: string }) => person.member_id === participants[2].id)
+    assert.equal(analyst.departmentGroup, 'Data analyses')
+
     assert(groupDirectory.memberships.some((row: { group_id: string; account_id: string }) =>
       row.group_id === group && row.account_id === inviter))
     const created = await workspace(managerSession, '/' + group + '/tasks', {

@@ -30,6 +30,14 @@ const tasksSql = `
   JOIN staff_profiles p ON p.member_id=a.member_id
 `
 
+const functionalGroups = ['Data engineering', 'Data analyses', 'Leadership', 'Operations', 'HMIS'] as const
+
+const departmentGroups = new Map<string, string>([
+  ...functionalGroups.map(name => [name.toLowerCase(), name] as const),
+  ['data analysis', 'Data analyses'],
+  ['data analytics', 'Data analyses'],
+])
+
 export function registerTeamWorkspace(api: Hono) {
   api.post('/account/group-memberships/import-staff', async c => {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
@@ -59,29 +67,53 @@ export function registerTeamWorkspace(api: Hono) {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
     const db = getPostgresPool()
-    const [groups, staff, memberships, unavailable] = await Promise.all([
+    const [groups, staff, memberships] = await Promise.all([
       db.query('SELECT id,name FROM auth_groups ORDER BY name'),
-      db.query(`SELECT a.id,p.full_name,p.job_title FROM auth_accounts a
-        JOIN staff_profiles p ON p.member_id=a.member_id
-        WHERE a.enabled AND p.active ORDER BY p.full_name,a.id`),
-      db.query('SELECT group_id,account_id FROM auth_group_members'),
-      db.query(`SELECT p.full_name,p.job_title,
-        CASE WHEN a.id IS NULL THEN 'Needs Staff Access activation' ELSE 'Account disabled' END AS status
+      db.query(`SELECT a.id,p.member_id,p.full_name,p.job_title,p.department,
+        (p.active AND COALESCE(a.enabled,false)) AS assignable,
+        CASE WHEN NOT p.active THEN 'Inactive staff profile'
+             WHEN a.id IS NULL THEN 'Needs Staff Access activation'
+             WHEN NOT a.enabled THEN 'Account disabled'
+             ELSE 'Account enabled' END AS status
         FROM staff_profiles p LEFT JOIN auth_accounts a ON a.member_id=p.member_id
-        WHERE p.active AND NOT COALESCE(a.enabled,false) ORDER BY p.full_name,p.member_id`),
+        ORDER BY p.full_name,p.member_id`),
+      db.query('SELECT group_id,account_id FROM auth_group_members'),
     ])
-    return c.json({ groups: groups.rows, staff: staff.rows, memberships: memberships.rows, unavailable: unavailable.rows })
+    const byName = new Map(groups.rows.map(group => [group.name.toLowerCase(), group.id]))
+    const options = functionalGroups.map(name => ({
+      id: byName.get(name.toLowerCase()) ?? name,
+      name,
+    }))
+    const functionalNames = new Set(functionalGroups.map(name => name.toLowerCase()))
+    const roster = staff.rows.map(person => ({
+      ...person,
+      departmentGroup: departmentGroups.get(person.department.trim().replace(/\s+/g, ' ').toLowerCase()) ?? null,
+    }))
+    return c.json({
+      groups: [...options, ...groups.rows.filter(group => !functionalNames.has(group.name.toLowerCase()))],
+      staff: roster,
+      memberships: memberships.rows,
+    })
   })
 
   api.post('/account/group-memberships', async c => {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
-    const input = validate(z.object({ group: uuid, account: uuid }), await c.req.json().catch(() => null))
+    const input = validate(z.object({ group: z.union([uuid, z.enum(functionalGroups)]), account: uuid }), await c.req.json().catch(() => null))
     const result = await getPostgresPool().query(`
-      WITH eligible AS (
-        SELECT g.id AS group_id,a.id AS account_id FROM auth_groups g
-        CROSS JOIN auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
-        WHERE g.id=$1 AND a.id=$2 AND a.enabled AND p.active
+      WITH target_account AS (
+        SELECT a.id FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
+        WHERE a.id=$2 AND a.enabled AND p.active
+      ), created_group AS (
+        INSERT INTO auth_groups(id,name)
+        SELECT gen_random_uuid(),$4 FROM target_account WHERE $4::text IS NOT NULL
+        ON CONFLICT (lower(name)) DO UPDATE SET name=auth_groups.name RETURNING id
+      ), selected_group AS (
+        SELECT id FROM created_group
+        UNION ALL
+        SELECT id FROM auth_groups WHERE id=$1
+      ), eligible AS (
+        SELECT g.id AS group_id,a.id AS account_id FROM selected_group g CROSS JOIN target_account a
       ), added AS (
         INSERT INTO auth_group_members(group_id,account_id)
         SELECT group_id,account_id FROM eligible
@@ -90,11 +122,16 @@ export function registerTeamWorkspace(api: Hono) {
         INSERT INTO auth_audit(actor_id,action,target_type,target_id)
         SELECT $3,'group_member_added','group_membership',account_id::text || '/' || group_id::text FROM added
       )
-      SELECT EXISTS (SELECT 1 FROM eligible) AS eligible,
+      SELECT (SELECT group_id FROM eligible) AS group_id,
              EXISTS (SELECT 1 FROM added) AS added
-    `, [input.group, input.account, actor.id])
-    if (!result.rows[0].eligible) throw new HttpError(400, 'Select an existing group and an enabled staff account')
-    return c.json({ added: result.rows[0].added })
+    `, [
+      uuid.safeParse(input.group).success ? input.group : null,
+      input.account,
+      actor.id,
+      uuid.safeParse(input.group).success ? null : input.group,
+    ])
+    if (!result.rows[0].group_id) throw new HttpError(400, 'Select an existing group and an enabled staff account')
+    return c.json({ added: result.rows[0].added, groupId: result.rows[0].group_id })
   })
 
   api.get('/account/workspace', async c => {
