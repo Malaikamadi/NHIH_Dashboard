@@ -15,6 +15,43 @@ import { HttpError } from './errors'
 const pageInput = z.object({ document: z.string().uuid(), page: z.number().int().min(1) })
 const prefix = '/account/workspace/:group/live'
 
+const audioSignal = z.object({
+  peer: z.string().uuid(),
+  connection: z.string().uuid(),
+  type: z.enum(['offer', 'answer']),
+  sdp: z.string().min(1).max(24000),
+})
+type AudioSignal = z.infer<typeof audioSignal> & { sender: string; expires: number }
+const audioSignals = new Map<string, Map<string, AudioSignal>>()
+
+function roomSignals(room: string) {
+  const now = Date.now()
+  for (const [id, signals] of audioSignals) {
+    for (const [key, signal] of signals) {
+      if (signal.expires <= now) signals.delete(key)
+    }
+    if (!signals.size) audioSignals.delete(id)
+  }
+  return audioSignals.get(room) ?? new Map<string, AudioSignal>()
+}
+
+function iceServers() {
+  const configured = process.env.NHIH_LIVE_ROOM_ICE_SERVERS
+  if (configured) {
+    try {
+      const servers = z.array(z.object({
+        urls: z.union([z.string(), z.array(z.string())]),
+        username: z.string().optional(),
+        credential: z.string().optional(),
+      })).max(8).parse(JSON.parse(configured))
+      return servers
+    } catch {
+      // An invalid override should not take down the presentation room.
+    }
+  }
+  return [{ urls: 'stun:stun.l.google.com:19302' }]
+}
+
 const run = promisify(execFile)
 let renderingPdf = false
 
@@ -100,7 +137,47 @@ export function registerLiveRoom(api: Hono) {
         JOIN auth_accounts u ON u.id=c.author JOIN staff_profiles p ON p.member_id=u.member_id
         JOIN live_pages d USING(room,document,page) WHERE c.room=$1 ORDER BY c.id DESC LIMIT 250`, [room.id]),
     ])
-    return c.json({ ...room, people: people.rows, comments: comments.rows })
+    const participants = new Set(people.rows.map(person => person.account))
+    const signals = [...roomSignals(room.id).values()].filter(signal =>
+      signal.peer === actor && participants.has(signal.sender)
+      && (signal.type === 'offer' ? signal.sender === room.presenter : actor === room.presenter),
+    ).map(({ sender, connection, type, sdp }) => ({ sender, connection, type, sdp }))
+    return c.json({ ...room, people: people.rows, comments: comments.rows, signals })
+
+  })
+
+  api.get(prefix + '/audio-config', async c => {
+    await access(c)
+    c.header('Cache-Control', 'private, no-store')
+    return c.json({ iceServers: iceServers() })
+  })
+
+  api.post(prefix + '/audio-signal', bodyLimit({ maxSize: 32 * 1024 }), async c => {
+    const { db, group, actor } = await access(c)
+    const input = audioSignal.safeParse(await c.req.json().catch(() => null))
+    if (!input.success || input.data.peer === actor) throw new HttpError(400, 'Invalid audio signal')
+    const { peer, connection, type, sdp } = input.data
+    const { rows } = await db.query(`
+      SELECT r.id,r.presenter FROM live_rooms r
+      WHERE r.group_id=$1 AND (
+        SELECT count(*) FROM live_attendance a
+        JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=r.group_id
+        JOIN auth_accounts u ON u.id=a.account
+        JOIN staff_profiles p ON p.member_id=u.member_id
+        WHERE a.room=r.id AND a.account IN ($2,$3)
+          AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active
+      )=2`, [group, actor, peer])
+    const room = rows[0]
+    if (!room || room.presenter !== (type === 'offer' ? actor : peer)) {
+      throw new HttpError(403, 'Join the session to connect to the presenter')
+    }
+    const signals = roomSignals(room.id)
+    if (type === 'answer' && signals.get(peer + '/' + actor)?.connection !== connection) {
+      throw new HttpError(409, 'The audio connection has changed')
+    }
+    signals.set(actor + '/' + peer, { sender: actor, peer, connection, type, sdp, expires: Date.now() + 45000 })
+    audioSignals.set(room.id, signals)
+    return c.json({ ok: true })
   })
 
   api.post(prefix + '/present', bodyLimit({maxSize: 11 * 1024 * 1024,
