@@ -2,7 +2,7 @@ import { buildSeed, MEMBERS } from '../src/data/seed'
 import type { ActionItem, HubLogEntry, Meeting, OpsState, Task, TeamActivity } from '../src/types'
 import { districtIds } from '../src/data/catalog'
 import { hubHasWork } from '../src/utils/hub'
-import { assigneeIds } from '../src/utils/metrics'
+import { assigneeIds, isAssignedTo } from '../src/utils/metrics'
 import { HttpError } from './errors'
 import { getPostgresPool, postgresActive } from './postgres'
 import * as ops from './ops'
@@ -113,6 +113,11 @@ export async function getState(): Promise<OpsState> {
   const ticked = ops.tickOverdue(current.state)
   if (ticked !== current.state) return commit(ticked)
   return ops.viewState(ticked)
+}
+
+export async function getAssignedTasks(memberId: string): Promise<Task[]> {
+  const { state } = await snapshot()
+  return state.tasks.filter(task => isAssignedTo(task.assignedTo, memberId))
 }
 
 export async function resetState(): Promise<OpsState> {
