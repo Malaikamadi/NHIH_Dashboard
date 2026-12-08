@@ -40,6 +40,9 @@ export const liveRoomMarkup = `
 .live-session-row p {margin:4px 0;color:#c9dedf}
 #liveRoom #liveCodeDisplay {background:#e8f4f3;color:#12313c;max-width:100%;width:16ch}
 #liveRoom #liveSessionName {overflow-wrap:anywhere}
+#liveInvite {padding:12px;border:1px solid #31505a;border-radius:12px;margin-top:12px}
+#liveInvite summary {cursor:pointer;font-weight:650}
+#liveRoom #liveInviteSearch {width:100%;color:#102b33}
 @media(max-width:820px){.live-layout{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="liveRoom" aria-labelledby="liveHeading">
@@ -49,7 +52,7 @@ export const liveRoomMarkup = `
     <form id="liveCreateForm">
       <h4>Create a session</h4>
       <label for="liveName">Session name</label><input id="liveName" required maxlength="100" placeholder="e.g. HMIS weekly review">
-      <label for="liveVisibility">Who can find it?</label><select id="liveVisibility"><option value="listed">List in this team</option><option value="code">Join with a code only</option></select>
+      <label for="liveVisibility">Who can find it?</label><select id="liveVisibility"><option value="listed">List for all staff</option><option value="code">Join with a code only</option></select>
       <label for="liveSchedule">Schedule for later (optional, local time)</label><input id="liveSchedule" type="datetime-local">
       <button id="liveCreateSubmit">Start session</button>
     </form>
@@ -59,7 +62,7 @@ export const liveRoomMarkup = `
       <button>Join session</button>
     </form>
   </div>
-  <div class="live-header"><h4>Team sessions</h4><button type="button" id="liveRefreshList">Refresh sessions</button></div>
+  <div class="live-header"><h4>Available sessions</h4><button type="button" id="liveRefreshList">Refresh sessions</button></div>
   <div id="liveSessions"></div>
 </div>
 <p id="liveStatus" role="status"></p>
@@ -84,6 +87,15 @@ export const liveRoomMarkup = `
 <p id="livePage" aria-live="polite"></p>
 </div>
 <div id="liveControls" hidden>
+<details id="liveInvite">
+  <summary>Invite staff</summary>
+  <form id="liveInviteForm">
+    <label for="liveInviteSearch">Search staff</label><input type="search" id="liveInviteSearch">
+    <label for="liveInviteAccount">Staff member</label><select id="liveInviteAccount" required></select>
+    <button>Send invitation</button>
+    <p id="liveInviteStatus" role="status"></p>
+  </form>
+</details>
 <label for="liveFile">Present PDF or image</label><input id="liveFile" type="file" accept="application/pdf,image/png,image/jpeg,image/webp">
 <div class="live-actions"><button type="button" id="livePrev">Previous</button><button type="button" id="liveNext">Next</button>
 <button type="button" id="liveReview">Review comments</button></div>
@@ -104,9 +116,9 @@ export const liveRoomMarkup = `
 
 export const liveRoomScript = String.raw`
 const liveEl = id => document.getElementById(id);
-let liveGroup = '', liveTeam = '', liveState, liveTimer, liveBusy = false, liveStageKey = '', liveDiscussionKey = '';
-const lobbyPath = (team,action) => 'workspace/' + team + '/live/' + action;
-const livePath = (session, action, team = liveTeam || teamGroup.value) => lobbyPath(team,'session/' + session + '/' + action);
+let liveGroup = '', liveState, liveTimer, liveBusy = false, liveStageKey = '', liveDiscussionKey = '';
+const lobbyPath = action => 'live/' + action;
+const livePath = (session, action) => lobbyPath('session/' + session + '/' + action);
 const liveStatus = message => { liveEl('liveStatus').textContent = message; };
 async function refreshLive() {
   if (!liveGroup || liveBusy) return;
@@ -194,9 +206,8 @@ async function liveAction(action, body) {
   }
 }
 async function leaveLive() {
-  const session = liveGroup, team = liveTeam;
+  const session = liveGroup;
   liveGroup = '';
-  liveTeam = '';
   liveState = null;
   exitPresentation();
   stopLiveAudio();
@@ -204,23 +215,25 @@ async function leaveLive() {
   liveEl('liveInside').hidden = true;
   liveEl('liveLobby').hidden = false;
   liveStatus('');
-  if (session) await request(livePath(session,'leave',team),{}).catch(() => {});
+  if (session) await request(livePath(session,'leave'),{}).catch(() => {});
   void loadLiveSessions();
 }
 
 let joiningSession = false, lobbyLoad = 0;
-async function joinLive(session, code, team = teamGroup.value) {
-  if (!team || liveGroup || joiningSession) return;
+async function joinLive(session, code) {
+  if (liveGroup || joiningSession) return;
   joiningSession = true;
   try {
-    await request(livePath(session,'join',team),code ? {code} : {});
-    if (team !== teamGroup.value || liveEl('teamPanel').hidden) {
-      await request(livePath(session,'leave',team),{});
+    await request(livePath(session,'join'),code ? {code} : {});
+    if (liveEl('liveSessionsPanel').hidden) {
+      await request(livePath(session,'leave'),{});
       return;
     }
     liveGroup = session;
-    liveTeam = team;
     liveEl('liveControls').hidden = true;
+    liveEl('liveInvite').open = false;
+    inviteStaff = [];
+    liveEl('liveInviteStatus').textContent = '';
     liveEl('liveHostControls').hidden = true;
     liveEl('liveSessionName').textContent = '';
     liveEl('liveFullscreen').disabled = true;
@@ -238,20 +251,14 @@ async function joinLive(session, code, team = teamGroup.value) {
 }
 
 async function loadLiveSessions() {
-  const team = teamGroup.value;
   const generation = ++lobbyLoad;
-  if (liveGroup || liveEl('teamPanel').hidden) return;
+  if (liveGroup || liveEl('liveSessionsPanel').hidden) return;
   const list = liveEl('liveSessions');
-  liveEl('liveCreateForm').hidden = liveEl('liveCodeForm').hidden = !team;
-  if (!team) {
-    list.replaceChildren(paragraph('Choose a functional group to see its sessions.'));
-    return;
-  }
   try {
-    const sessions = await request(lobbyPath(team,'sessions'));
-    if (generation !== lobbyLoad || team !== teamGroup.value || liveGroup) return;
+    const sessions = await request(lobbyPath('sessions'));
+    if (generation !== lobbyLoad || liveGroup) return;
     list.replaceChildren();
-    if (!sessions.length) list.append(paragraph('No live or scheduled sessions in this team.'));
+    if (!sessions.length) list.append(paragraph('No live or scheduled sessions available.'));
     for (const session of sessions) {
       const row = document.createElement('div');
       row.className = 'live-session-row';
@@ -260,7 +267,7 @@ async function loadLiveSessions() {
       name.textContent = session.session_name;
       const timing = session.started_at ? 'Live' : 'Scheduled for ' +
         new Date(session.scheduled_for).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
-      meta.append(name,paragraph(timing + ' · Hosted by ' + session.host_name + (session.code ? ' · Code: ' + session.code : '')));
+      meta.append(name,paragraph(timing + (session.invited ? ' · You’re invited' : '') + ' · Hosted by ' + session.host_name + (session.code ? ' · Code: ' + session.code : '')));
       row.append(meta);
       if (session.started_at || session.host) {
         const button = document.createElement('button');
@@ -270,8 +277,8 @@ async function loadLiveSessions() {
         button.onclick = async () => {
           button.disabled = true;
           try {
-            if (!session.started_at) await request(livePath(session.id,'start',team),{});
-            await joinLive(session.id,undefined,team);
+            if (!session.started_at) await request(livePath(session.id,'start'),{});
+            await joinLive(session.id);
           } catch (error) { liveStatus(error.message); }
           finally { button.disabled = false; }
         };
@@ -287,19 +294,18 @@ liveEl('liveSchedule').onchange = event => {
 };
 liveEl('liveCreateForm').onsubmit = async event => {
   event.preventDefault();
-  const team = teamGroup.value;
   const button = event.submitter;
   button.disabled = true;
   try {
     const when = liveEl('liveSchedule').value;
-    const session = await request(lobbyPath(team,'sessions'),{
+    const session = await request(lobbyPath('sessions'),{
       name:liveEl('liveName').value,listed:liveEl('liveVisibility').value === 'listed',
       scheduledFor:when ? new Date(when).toISOString() : null
     });
-    if (team !== teamGroup.value) return;
+    if (liveEl('liveSessionsPanel').hidden) return;
     event.target.reset();
     liveEl('liveCreateSubmit').textContent = 'Start session';
-    if (session.started_at) await joinLive(session.id,undefined,team);
+    if (session.started_at) await joinLive(session.id);
     else {
       liveStatus('Session scheduled. Share this code: ' + session.code);
       await loadLiveSessions();
@@ -309,12 +315,11 @@ liveEl('liveCreateForm').onsubmit = async event => {
 };
 liveEl('liveCodeForm').onsubmit = async event => {
   event.preventDefault();
-  const team = teamGroup.value;
   const code = liveEl('liveCodeInput').value.trim().toUpperCase();
   event.submitter.disabled = true;
   try {
-    const session = await request(lobbyPath(team,'code'),{code});
-    if (team === teamGroup.value) await joinLive(session.id,code,team);
+    const session = await request(lobbyPath('code'),{code});
+    await joinLive(session.id,code);
   } catch (error) { liveStatus(error.message); }
   finally { event.submitter.disabled = false; }
 };
@@ -338,9 +343,47 @@ liveEl('liveCopyCode').onclick = async () => {
   }
 };
 liveEl('liveLeave').onclick = leaveLive;
-teamGroup.addEventListener('change', leaveLive);
+liveEl('openLiveSessions').onclick = () => document.querySelector('[data-panel=liveSessionsPanel]').click();
+let inviteStaff = [];
+function filterLiveInvitees() {
+  const search = liveEl('liveInviteSearch').value.trim().toLowerCase();
+  setOptions(liveEl('liveInviteAccount'),[['','Choose a staff member'],...inviteStaff
+    .filter(staff => [staff.full_name,staff.department].join(' ').toLowerCase().includes(search))
+    .map(staff => [staff.id,staff.full_name + (staff.department ? ' · ' + staff.department : '')])]);
+}
+liveEl('liveInviteSearch').oninput = filterLiveInvitees;
+liveEl('liveInvite').addEventListener('toggle', async event => {
+  const room = liveGroup;
+  if (!event.target.open || !liveState?.controls || !room) return;
+  inviteStaff = [];
+  filterLiveInvitees();
+  try {
+    const staff = await request(livePath(room,'invitees'));
+    if (room !== liveGroup || !liveState?.controls) return;
+    inviteStaff = staff;
+    filterLiveInvitees();
+  } catch (error) {
+    if (room === liveGroup) liveEl('liveInviteStatus').textContent = error.message;
+  }
+});
+liveEl('liveInviteForm').onsubmit = async event => {
+  event.preventDefault();
+  const room = liveGroup;
+  const account = liveEl('liveInviteAccount').value;
+  if (!room || !liveState?.controls || !account) return;
+  event.submitter.disabled = true;
+  try {
+    await request(livePath(room,'invitees'),{account});
+    if (room !== liveGroup) return;
+    inviteStaff = inviteStaff.filter(staff => staff.id !== account);
+    filterLiveInvitees();
+    liveEl('liveInviteStatus').textContent = 'Invitation sent. The session will appear in their Live Sessions list.';
+  } catch (error) {
+    if (room === liveGroup) liveEl('liveInviteStatus').textContent = error.message;
+  } finally { event.submitter.disabled = false; }
+};
 for (const button of workspaceButtons) {
-  if (button.dataset.panel !== 'teamPanel') button.addEventListener('click', leaveLive);
+  if (button.dataset.panel !== 'liveSessionsPanel') button.addEventListener('click', leaveLive);
 }
 setInterval(loadLiveSessions,15000);
 for (const [control,change] of [['livePrev',-1],['liveNext',1],['liveReview',0]]) {

@@ -21,6 +21,13 @@ export const personalFilesMarkup = `
   </div>
   <p id="filesStatus" role="status"></p>
   <div id="filesList" class="work-list"></div>
+  <dialog id="filePreviewDialog" aria-labelledby="filePreviewTitle">
+    <div class="files-toolbar"><h3 id="filePreviewTitle"></h3><button type="button" id="closeFilePreview">Close preview</button></div>
+    <div id="filePreviewContent"></div>
+    <nav id="filePreviewNav" class="files-controls" aria-label="Preview pages" hidden>
+      <button type="button" id="filePreviewPrev">Previous</button><span id="filePreviewPage" aria-live="polite"></span><button type="button" id="filePreviewNext">Next</button>
+    </nav>
+  </dialog>
   <dialog id="fileDialog" aria-labelledby="fileDialogTitle">
     <h3 id="fileDialogTitle"></h3>
     <form id="folderForm">
@@ -115,7 +122,7 @@ function renderPersonalFiles() {
       download.href = '/api/account/personal-files/' + item.id + '/download';
       download.textContent = 'Download';
       download.setAttribute('aria-label', 'Download ' + item.name);
-      actions.append(download);
+      actions.append(fileButton('Preview', () => openFilePreview(item)), download);
       if (fileView === 'mine') actions.append(
         fileButton('Share', () => openFileShare(item)),
         fileButton('Delete', () => changeFile(item, 'trash', 'File moved to Trash.'))
@@ -166,6 +173,53 @@ fileEl('uploadFiles').onchange = async event => {
   fileMessage(errors.length ? errors.join(' ') : 'Upload complete.');
   await loadPersonalFiles();
 };
+
+const previewDialog = fileEl('filePreviewDialog');
+let previewRequest = 0;
+fileEl('closeFilePreview').onclick = () => previewDialog.close();
+previewDialog.addEventListener('close', () => {
+  ++previewRequest;
+  fileEl('filePreviewContent').replaceChildren();
+  fileEl('filePreviewNav').hidden = true;
+});
+async function openFilePreview(item) {
+  const current = ++previewRequest;
+  const content = fileEl('filePreviewContent');
+  const nav = fileEl('filePreviewNav');
+  fileEl('filePreviewTitle').textContent = item.name;
+  content.replaceChildren(paragraph('Loading preview…'));
+  nav.hidden = true;
+  previewDialog.showModal();
+  try {
+    const data = await fileRequest(item.id + '/preview');
+    if (!previewDialog.open || current !== previewRequest) return;
+    content.replaceChildren();
+    if (data.kind === 'text') {
+      const text = document.createElement('pre');
+      text.textContent = data.text;
+      if (data.office) content.append(paragraph('Text and cell values preview. Download to see the original layout.'));
+      content.append(text);
+      if (data.truncated) content.append(paragraph('Preview truncated. Download to see the full file.'));
+    } else {
+      const image = document.createElement('img');
+      let page = 0;
+      const display = () => {
+        image.src = data.pages[page];
+        image.alt = item.name + ' · Page ' + (page+1);
+        fileEl('filePreviewPage').textContent = 'Page ' + (page+1) + ' of ' + data.pages.length;
+        fileEl('filePreviewPrev').disabled = page === 0;
+        fileEl('filePreviewNext').disabled = page === data.pages.length-1;
+      };
+      fileEl('filePreviewPrev').onclick = () => { if (page>0) { page--; display(); } };
+      fileEl('filePreviewNext').onclick = () => { if (page<data.pages.length-1) { page++; display(); } };
+      nav.hidden = data.pages.length < 2;
+      content.append(image);
+      display();
+    }
+  } catch (error) {
+    if (previewDialog.open && current === previewRequest) content.replaceChildren(paragraph(error.message));
+  }
+}
 
 async function changeFile(file, action, message) {
   try {

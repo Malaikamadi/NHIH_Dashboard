@@ -456,7 +456,7 @@ api.post('/notification-ack', async (c) => {
 for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
   api.get(path,c=>{
     c.header('Referrer-Policy','no-referrer')
-    c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
     return c.html(accountPage(activate))
   })
 }

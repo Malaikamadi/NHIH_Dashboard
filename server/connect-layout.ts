@@ -124,6 +124,13 @@ body.workspace main > header p { margin: 0; font-size: .9rem; }
 #fileDialog::backdrop { background: #102b3377; }
 #fileDialog h3 { margin: 0 0 12px; }
 #fileDialog form > button,#closeFileDialog { margin-top: 12px; }
+#filePreviewDialog { width:min(900px,calc(100% - 24px)); max-height:calc(100% - 24px); box-sizing:border-box; border:1px solid #bacdd0; border-radius:16px; padding:16px; color:var(--connect-ink); }
+#filePreviewDialog::backdrop { background:#102b3377; }
+#filePreviewDialog .files-toolbar { margin-top:0; }
+#filePreviewDialog h3 { margin:0; overflow-wrap:anywhere; min-width:0; }
+#filePreviewContent img { display:block; max-width:100%; max-height:68vh; margin:auto; object-fit:contain; }
+#filePreviewContent pre { padding:12px; background:#f2f7f7; white-space:pre-wrap; overflow-wrap:anywhere; }
+#filePreviewNav { margin-top:10px; justify-content:center; }
 @media(max-width:420px) {
   .files-toolbar input { width: 100%; }
   .files-row > div:first-child { flex-basis: 100%; }
