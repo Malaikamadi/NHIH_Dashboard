@@ -31,18 +31,46 @@ const tasksSql = `
 `
 
 export function registerTeamWorkspace(api: Hono) {
+  api.post('/account/group-memberships/import-staff', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
+    const result = await getPostgresPool().query(`
+      WITH team AS (
+        INSERT INTO auth_groups (id,name) VALUES (gen_random_uuid(),'All NHIH Staff')
+        ON CONFLICT (lower(name)) DO UPDATE SET name=EXCLUDED.name RETURNING id
+      ), added AS (
+        INSERT INTO auth_group_members (group_id,account_id)
+        SELECT team.id,a.id FROM team CROSS JOIN auth_accounts a
+        JOIN staff_profiles p ON p.member_id=a.member_id
+        WHERE a.enabled AND p.active
+        ON CONFLICT (group_id,account_id) DO NOTHING RETURNING account_id
+      ), audited AS (
+        INSERT INTO auth_audit (actor_id,action,target_type,target_id)
+        SELECT $1,'staff_roster_imported','group',team.id::text
+        FROM team WHERE EXISTS (SELECT 1 FROM added)
+      )
+      SELECT team.id, (SELECT count(*)::int FROM added) AS added
+      FROM team
+    `, [actor.id])
+    return c.json(result.rows[0])
+  })
+
   api.get('/account/group-memberships', async c => {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
     const db = getPostgresPool()
-    const [groups, staff, memberships] = await Promise.all([
+    const [groups, staff, memberships, unavailable] = await Promise.all([
       db.query('SELECT id,name FROM auth_groups ORDER BY name'),
       db.query(`SELECT a.id,p.full_name,p.job_title FROM auth_accounts a
         JOIN staff_profiles p ON p.member_id=a.member_id
         WHERE a.enabled AND p.active ORDER BY p.full_name,a.id`),
       db.query('SELECT group_id,account_id FROM auth_group_members'),
+      db.query(`SELECT p.full_name,p.job_title,
+        CASE WHEN a.id IS NULL THEN 'Needs Staff Access activation' ELSE 'Account disabled' END AS status
+        FROM staff_profiles p LEFT JOIN auth_accounts a ON a.member_id=p.member_id
+        WHERE p.active AND NOT COALESCE(a.enabled,false) ORDER BY p.full_name,p.member_id`),
     ])
-    return c.json({ groups: groups.rows, staff: staff.rows, memberships: memberships.rows })
+    return c.json({ groups: groups.rows, staff: staff.rows, memberships: memberships.rows, unavailable: unavailable.rows })
   })
 
   api.post('/account/group-memberships', async c => {
