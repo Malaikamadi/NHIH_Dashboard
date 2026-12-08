@@ -42,7 +42,7 @@ jobs:
       - run: npm run build
       - name: Initialize disposable database
         run: |
-          for schema in schema team-notifications staff-workforce rbac internal-messaging staff-invitations team-workspace live-room; do
+          for schema in schema team-notifications staff-workforce rbac internal-messaging staff-invitations team-workspace live-room personal-files; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/$schema.sql"
           done
       - run: npx tsx scripts/test-rbac-preview.ts

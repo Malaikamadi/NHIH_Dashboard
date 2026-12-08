@@ -1,10 +1,11 @@
+import { personalFilesMarkup, personalFilesScript } from './personal-files-ui'
 import { connectStyles } from './connect-layout'
 import { liveRoomMarkup, liveRoomScript } from "./live-room-ui"
 export function accountPage(activate:boolean) {
 return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>NHIH Staff Access</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f3f4f0;color:#203540;font:16px system-ui,sans-serif}main{max-width:460px;margin:8vh auto;padding:28px;background:white;border:1px solid #dce2df;border-radius:16px}header{border-bottom:1px solid #ddd;padding-bottom:20px}small{letter-spacing:1.5px;color:#536b65}h1{font:32px Georgia;margin:12px 0}label{display:block;margin:18px 0 6px;font-weight:600}input,button{width:100%;padding:13px;border:1px solid #bcc9c4;border-radius:8px;font:inherit}button{background:#164b42;color:white;margin-top:22px;cursor:pointer}button:disabled{opacity:.6}body.workspace main{max-width:1080px} .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.tile{border:1px solid #dce2df;border-radius:12px;padding:18px;background:#f7f8f5}.tile h3{margin:0 0 10px}.tile p{font-size:14px}.tile button{margin-top:8px}#conversation{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}select,textarea{width:100%;font:inherit;padding:12px;border:1px solid #bcc9c4;border-radius:8px}p{line-height:1.5}a{color:#164b42}@media(max-width:500px){main{margin:20px 12px;padding:22px}}#chat{margin-top:24px;border:1px solid #dce2df;border-radius:14px;overflow:hidden;background:#eef3ef}#chat>h2{margin:0;padding:18px;background:#164b42;color:white}.chatlayout{display:grid;grid-template-columns:230px minmax(0,1fr)}.chatlist{padding:14px;background:white;border-right:1px solid #dce2df}.chatmain{padding:16px;min-width:0}.chatlist button{background:#edf3ef;color:#203540;text-align:left;margin:5px 0;font-size:14px}.chatlist button.selected{background:#164b42;color:white}.bubble{padding:10px 14px;background:white;border-radius:12px 12px 12px 3px;max-width:85%;width:fit-content;margin:8px 0}.bubble.mine{margin-left:auto;background:#d4e9db;border-radius:12px 12px 3px 12px}.bubble small{display:block;letter-spacing:0;font-size:11px;margin-top:5px}.composer{display:flex;gap:8px;align-items:center}.composer button,.emojirow button{width:auto;margin:0;padding:10px}.composer textarea{flex:1;min-width:0}.emojirow{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.emojirow button{background:white;color:#203540;border:1px solid #dce2df}#conversation{min-height:260px;max-height:420px}.chatlist input{font-size:14px}@media(max-width:650px){.chatlayout{grid-template-columns:1fr}.chatlist{border-right:0;border-bottom:1px solid #dce2df}.chatlist #people{max-height:150px;overflow:auto}}[hidden]{display:none!important}
 ${connectStyles}
-</style></head><body><main><header><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1 id="productName">NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2 id="accessHeading">${activate?'Activate your account':'Sign in'}</h2><p>${activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"><label for="username">Username</label><input id="username" autocomplete="username" required minlength="3" maxlength="100"><label for="password">Password</label><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024">${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':''}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><div class="connect-identity"><h2 id="name"></h2><p id="role"></p></div><nav class="workspace-nav" aria-label="Staff workspace"><button type="button" data-panel="personal" aria-current="true">My Workspace</button><button type="button" data-panel="teamPanel">Team Workspace</button><button type="button" data-panel="messagesPanel">Messages</button><button type="button" data-panel="groupManagement" hidden>Group Management</button><button type="button" data-panel="admin" hidden>Hub Management</button></nav><div class="connect-content"><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl><div><dt>Staff member</dt><dd id="personalName"></dd></div><div><dt>Designation</dt><dd id="personalTitle"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl><h3>My Tasks</h3><div id="operationsTasks" class="work-list" aria-live="polite"></div><h3>Team Workspace assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div></article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
+</style></head><body><main><header><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1 id="productName">NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2 id="accessHeading">${activate?'Activate your account':'Sign in'}</h2><p>${activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"><label for="username">Username</label><input id="username" autocomplete="username" required minlength="3" maxlength="100"><label for="password">Password</label><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024">${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':''}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><div class="connect-identity"><h2 id="name"></h2><p id="role"></p></div><nav class="workspace-nav" aria-label="Staff workspace"><button type="button" data-panel="personal" aria-current="true">My Workspace</button><button type="button" data-panel="teamPanel">Team Workspace</button><button type="button" data-panel="messagesPanel">Messages</button><button type="button" data-panel="groupManagement" hidden>Group Management</button><button type="button" data-panel="admin" hidden>Hub Management</button></nav><div class="connect-content"><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl><div><dt>Staff member</dt><dd id="personalName"></dd></div><div><dt>Designation</dt><dd id="personalTitle"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl><h3>My Tasks</h3><div id="operationsTasks" class="work-list" aria-live="polite"></div><h3>Team Workspace assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div>${personalFilesMarkup}</article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
 ${liveRoomMarkup}<p id="teamStatus" role="status"></p><p id="teamOverview"></p>
 <section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
 <div id="sessionTools" class="team-actions"></div><p id="sessionFilter" role="status"></p></section>
@@ -24,7 +25,10 @@ for (const button of workspaceButtons) {
       document.getElementById(item.dataset.panel).hidden = !selected;
       item.setAttribute('aria-current', String(selected));
     }
-    if (button.dataset.panel === 'personal') loadOperationsTasks();
+    if (button.dataset.panel === 'personal') {
+      loadOperationsTasks();
+      loadPersonalFiles();
+    }
     if (button.dataset.panel === 'teamPanel') loadTeam();
     if (button.dataset.panel === 'groupManagement') loadMemberships();
     if (button.dataset.panel !== 'messagesPanel') document.getElementById('chat').hidden = true;
@@ -124,7 +128,10 @@ function renderTasks(container, tasks) {
   for (const task of tasks) {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
-    summary.textContent = task.title + ' · ' + task.status;
+    const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Africa/Freetown'}).format(new Date());
+    const overdue = container.id === 'personalTasks' && task.status !== 'Done' && task.due_on < today;
+    details.classList.toggle('task-overdue', overdue);
+    summary.textContent = task.title + ' · ' + (overdue ? 'Overdue' : task.status);
     details.append(summary, paragraph(task.owner + ' · Due ' + task.due_on));
     const form = document.createElement('form');
     const select = document.createElement('select');
@@ -198,11 +205,14 @@ async function loadOperationsTasks() {
     const dueDate = new Intl.DateTimeFormat('en-GB', {
       dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Freetown'
     });
+    const expanded = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.taskId));
     list.replaceChildren();
     if (!tasks.length) list.append(paragraph('No Dashboard or Command Desk tasks assigned to you.'));
     for (const task of tasks) {
       const details = document.createElement('details');
-      details.open = true;
+      details.dataset.taskId = task.id;
+      details.open = expanded.has(task.id);
+      details.classList.toggle('task-overdue', task.status === 'overdue');
       const title = document.createElement('summary');
       title.textContent = task.title + ' · ' + statuses[task.status];
       details.append(title);
@@ -226,6 +236,7 @@ document.addEventListener('visibilitychange', loadOperationsTasks);
 
 async function loadWorkspace() {
   void loadOperationsTasks();
+  void loadPersonalFiles();
   const personal = document.getElementById('personalTasks');
   try {
     const data = await request('workspace');
@@ -477,6 +488,7 @@ const peer=document.getElementById('peer'),chatStatus=document.getElementById('c
 let peopleList=[];function renderPeople(){const box=document.getElementById('people');box.replaceChildren();const q=document.getElementById('searchPeople').value.toLowerCase();for(const person of peopleList.filter(p=>(p.full_name+' '+p.job_title).toLowerCase().includes(q))){const b=document.createElement('button');b.textContent=person.full_name+(person.unread?' · '+person.unread+' unread':'');b.className=peer.value===person.id?'selected':'';b.onclick=()=>safe(async()=>{peer.value=person.id;document.getElementById('chatName').textContent=person.full_name+' · '+person.job_title;renderPeople();await loadConversation()});box.append(b)}}document.getElementById('searchPeople').oninput=renderPeople;const emojirow=document.getElementById('emojirow');for(const emoji of ['😀','😂','😊','❤️','👍','👏','🙌','🔥','🎉','🙏','💯','✅','👀','💪','🤝','🚀']){const b=document.createElement('button');b.textContent=emoji;b.onclick=()=>{const input=document.getElementById('message');const start=input.selectionStart,end=input.selectionEnd;if(input.value.length-(end-start)+emoji.length<=4000){input.setRangeText(emoji,start,end,'end');input.focus()}};emojirow.append(b)}document.getElementById('emoji').onclick=()=>{emojirow.hidden=!emojirow.hidden;emojirow.style.display=emojirow.hidden?'none':'flex'};emojirow.style.display='none';
 let polling=false;setInterval(async()=>{if(polling||!current||document.hidden||document.getElementById('chat').hidden)return;polling=true;try{const list=await chatRequest('directory');const selected=peer.value;peopleList=list;peer.replaceChildren();for(const person of list){const o=document.createElement('option');o.value=person.id;o.textContent=person.full_name+' · '+person.job_title;peer.append(o)}peer.value=list.some(p=>p.id===selected)?selected:(list[0]?.id??'');renderPeople();if(peer.value)await loadConversation();else{document.getElementById('chatName').textContent='Select a colleague';document.getElementById('conversation').replaceChildren()}}catch(e){chatStatus.textContent=e.message+' Automatic updates will retry.'}finally{polling=false}},3000);
 ${liveRoomScript}
+${personalFilesScript}
 if (!activation) request('me').then(show).catch(() => {});
 </script></body></html>`
 }
