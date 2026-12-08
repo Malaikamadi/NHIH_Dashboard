@@ -1,3 +1,4 @@
+import { filePreview } from './file-preview'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { Hono, Context } from 'hono'
@@ -99,7 +100,7 @@ export function registerPersonalFiles(api: Hono) {
     return c.json(result.rows)
   })
 
-  api.get(prefix + '/:file/download', async c => {
+  async function readableFile(c: Context) {
     const actor = await actorId(c)
     const file = input(id, c.req.param('file'))
     const result = await getPostgresPool().query(`SELECT f.name,f.content FROM personal_files f
@@ -110,7 +111,17 @@ export function registerPersonalFiles(api: Hono) {
       ))`, [file,actor])
     const row = result.rows[0]
     if (!row) throw new HttpError(404, 'File unavailable')
-    const filename = encodeURIComponent(row.name.toWellFormed()).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))
+    return row as {name:string; content:Buffer}
+  }
+
+  api.get(prefix + '/:file/preview', async c => {
+    const file = await readableFile(c)
+    return c.json(await filePreview(file.name,file.content))
+  })
+
+  api.get(prefix + '/:file/download', async c => {
+    const row = await readableFile(c)
+    const filename = encodeURIComponent(Buffer.from(row.name).toString('utf8')).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))
     return new Response(new Uint8Array(row.content), { headers: {
       'Cache-Control': 'private, no-store',
       'Content-Type': 'application/octet-stream',
