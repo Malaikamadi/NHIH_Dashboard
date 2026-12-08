@@ -98,6 +98,36 @@ body.workspace main > header p { margin: 0; font-size: .9rem; }
 #chat > h2 { background:#0d272e; }
 .chatlist { border-color:var(--connect-line); }
 #workingSession { background:#f2f7f7; padding:1px 16px 12px; border-radius:12px; margin-block:16px; }
+#personal .work-list .task-overdue {
+  background: #fff1f1;
+  border-color: #df9b9b;
+  border-inline-start: 3px solid #b32632;
+  color: #851b27;
+}
+#personalFiles { margin-top: 26px; border-top: 1px solid var(--connect-line); min-width: 0; }
+.files-toolbar,.files-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.files-toolbar { justify-content: space-between; margin-block: 14px; }
+#personalFiles .files-toolbar h3 { margin: 0; font-size: 1.2rem; }
+.files-toolbar input { width: min(230px,100%); }
+.files-controls button,.files-toolbar button,.files-row button,#fileDialog button {
+  width: auto; margin: 0; padding: 8px 12px; min-height: 44px;
+}
+.files-controls a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; }
+.files-views { border-bottom: 1px solid var(--connect-line); padding-bottom: 10px; }
+.files-secondary,.files-views button { background: white; color: #07594c; }
+.files-views button[aria-current=true] { background: #d9f2ea; border-color: transparent; }
+.files-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.files-row > div { min-width: 0; max-width: 100%; }
+#personalFiles .files-row p { margin: 0; }
+#filesStatus:empty,#fileDialogStatus:empty { display: none; }
+#fileDialog { width: min(460px,calc(100% - 24px)); border: 1px solid #bacdd0; border-radius: 16px; padding: clamp(14px,4vw,24px); color: var(--connect-ink); }
+#fileDialog::backdrop { background: #102b3377; }
+#fileDialog h3 { margin: 0 0 12px; }
+#fileDialog form > button,#closeFileDialog { margin-top: 12px; }
+@media(max-width:420px) {
+  .files-toolbar input { width: 100%; }
+  .files-row > div:first-child { flex-basis: 100%; }
+}
 @media(max-width:760px) {
   body.workspace main { margin:12px auto; }
   #profile:not([hidden]) {
