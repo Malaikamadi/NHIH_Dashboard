@@ -124,6 +124,13 @@ body.workspace main > header p { margin: 0; font-size: .9rem; }
 #fileDialog::backdrop { background: #102b3377; }
 #fileDialog h3 { margin: 0 0 12px; }
 #fileDialog form > button,#closeFileDialog { margin-top: 12px; }
+.task-submit { display:grid; gap:12px; margin-top:14px; color:var(--connect-ink); }
+.task-submit section { background:white; border:1px solid var(--connect-line); border-radius:12px; padding:14px; }
+.task-submit h4 { margin:0 0 8px; }
+.task-submit .submission-history { border-bottom:1px solid var(--connect-line); padding:10px 0; }
+.task-submit label,.task-submit select,.task-submit input,.task-submit textarea { min-width:0; max-width:100%; }
+#reviewQueue summary { margin-bottom:8px; }
+#reviewQueue form .files-controls { margin-top:8px; }
 @media(max-width:420px) {
   .files-toolbar input { width: 100%; }
   .files-row > div:first-child { flex-basis: 100%; }
