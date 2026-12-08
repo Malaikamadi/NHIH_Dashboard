@@ -77,7 +77,22 @@ async function main() {
     assert.equal((await workspace(sessions[0], '/' + group + '/tasks', {
       title: 'Unauthorized task', owner: a.id, due: '2026-12-04',
     })).status, 403)
-    await db.query('INSERT INTO auth_group_members(group_id,account_id) VALUES($1,$2)',[group,inviter])
+    const groupMemberships = (session: string, body?: object) =>
+      app.request('http://localhost:8788/api/account/group-memberships', {
+        method: body ? 'POST' : 'GET',
+        headers: { origin: 'http://localhost:8788', 'content-type': 'application/json', cookie: 'nhih_session=' + session },
+        body: body && JSON.stringify(body),
+      })
+    const membership = { group, account: inviter }
+    assert.equal((await groupMemberships(staffSession)).status, 403)
+    assert.equal((await groupMemberships(staffSession, membership)).status, 403)
+    const savedMembership = await groupMemberships(managerSession, membership)
+    assert.equal(savedMembership.status, 200)
+    assert.deepEqual(await savedMembership.json(), { added: true })
+    assert.deepEqual(await (await groupMemberships(managerSession, membership)).json(), { added: false })
+    const groupDirectory = await (await groupMemberships(managerSession)).json()
+    assert(groupDirectory.memberships.some((row: { group_id: string; account_id: string }) =>
+      row.group_id === group && row.account_id === inviter))
     const created = await workspace(managerSession, '/' + group + '/tasks', {
       title: 'Validate facility submissions', owner: a.id, due: '2026-12-04',
     })

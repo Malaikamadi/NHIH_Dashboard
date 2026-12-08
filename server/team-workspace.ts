@@ -31,6 +31,44 @@ const tasksSql = `
 `
 
 export function registerTeamWorkspace(api: Hono) {
+  api.get('/account/group-memberships', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
+    const db = getPostgresPool()
+    const [groups, staff, memberships] = await Promise.all([
+      db.query('SELECT id,name FROM auth_groups ORDER BY name'),
+      db.query(`SELECT a.id,p.full_name,p.job_title FROM auth_accounts a
+        JOIN staff_profiles p ON p.member_id=a.member_id
+        WHERE a.enabled AND p.active ORDER BY p.full_name,a.id`),
+      db.query('SELECT group_id,account_id FROM auth_group_members'),
+    ])
+    return c.json({ groups: groups.rows, staff: staff.rows, memberships: memberships.rows })
+  })
+
+  api.post('/account/group-memberships', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    if (!actor.roles.includes('operations_manager')) throw new HttpError(403, 'Operations Manager access required')
+    const input = validate(z.object({ group: uuid, account: uuid }), await c.req.json().catch(() => null))
+    const result = await getPostgresPool().query(`
+      WITH eligible AS (
+        SELECT g.id AS group_id,a.id AS account_id FROM auth_groups g
+        CROSS JOIN auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
+        WHERE g.id=$1 AND a.id=$2 AND a.enabled AND p.active
+      ), added AS (
+        INSERT INTO auth_group_members(group_id,account_id)
+        SELECT group_id,account_id FROM eligible
+        ON CONFLICT (group_id,account_id) DO NOTHING RETURNING group_id,account_id
+      ), audited AS (
+        INSERT INTO auth_audit(actor_id,action,target_type,target_id)
+        SELECT $3,'group_member_added','group_membership',account_id::text || '/' || group_id::text FROM added
+      )
+      SELECT EXISTS (SELECT 1 FROM eligible) AS eligible,
+             EXISTS (SELECT 1 FROM added) AS added
+    `, [input.group, input.account, actor.id])
+    if (!result.rows[0].eligible) throw new HttpError(400, 'Select an existing group and an enabled staff account')
+    return c.json({ added: result.rows[0].added })
+  })
+
   api.get('/account/workspace', async c => {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     const db = getPostgresPool()
