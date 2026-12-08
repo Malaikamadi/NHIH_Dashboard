@@ -3,17 +3,36 @@ import { bodyLimit } from 'hono/body-limit'
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { getCookie } from 'hono/cookie'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { identity } from './account-auth'
 import { getPostgresPool } from './postgres'
 import { HttpError } from './errors'
 
 const pageInput = z.object({ document: z.string().uuid(), page: z.number().int().min(1) })
-const prefix = '/account/workspace/:group/live'
+const lobby = '/account/workspace/:group/live'
+const prefix = lobby + '/session/:session'
+const codeInput = z.string().trim().toUpperCase().regex(/^[A-F0-9]{12}$/)
+let sessionsReady: Promise<void> | undefined
+
+function ensureSessions() {
+  sessionsReady ??= (async () => {
+    const db = getPostgresPool()
+    const result = await db.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('live_rooms') AND attname='ended_at' AND NOT attisdropped
+    ) AND NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('live_rooms') AND contype='p'
+    ) AS ready`)
+    if (!result.rows[0].ready) {
+      const sql = await readFile(resolve('db/live-sessions.sql'),'utf8')
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-live-sessions-schema'));" + sql)
+    }
+  })().catch(error => { sessionsReady = undefined; throw error })
+  return sessionsReady
+}
 
 const audioSignal = z.object({
   peer: z.string().uuid(),
@@ -89,50 +108,122 @@ async function renderFile(file: File) {
 }
 
 export function registerLiveRoom(api: Hono) {
-  async function access(c: Context) {
+  async function groupAccess(c: Context) {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     const group = z.string().uuid().safeParse(c.req.param('group'))
     if (!group.success) throw new HttpError(400, 'Invalid team')
     const db = getPostgresPool()
     const member = await db.query('SELECT 1 FROM auth_group_members WHERE group_id=$1 AND account_id=$2', [group.data, actor.id])
     if (!member.rowCount) throw new HttpError(403, 'Team membership required')
-    return { db, group: group.data, actor: actor.id }
+    await ensureSessions()
+    return { db, team:group.data, actor:actor.id }
+  }
+
+  async function access(c: Context) {
+    const {db,team,actor} = await groupAccess(c)
+    const room = z.string().uuid().safeParse(c.req.param('session'))
+    if (!room.success) throw new HttpError(404,'Session unavailable')
+    const result = await db.query(`SELECT 1 FROM live_rooms
+      WHERE id=$1 AND group_id=$2 AND started_at IS NOT NULL AND ended_at IS NULL`,[room.data,team])
+    if (!result.rowCount) throw new HttpError(409,'This session has not started or has ended')
+    return {db,room:room.data,actor}
+  }
+
+  api.use(lobby + '/*', async (c,next) => { c.header('Cache-Control','private, no-store'); await next() })
+
+  api.get(lobby + '/sessions', async c => {
+    const {db,team,actor} = await groupAccess(c)
+    const result = await db.query(`SELECT r.id,r.session_name,r.scheduled_for,r.started_at,r.host_id=$2 AS host,
+      CASE WHEN r.host_id=$2 THEN r.join_code END AS code,p.full_name AS host_name
+      FROM live_rooms r JOIN auth_accounts a ON a.id=r.host_id
+      JOIN staff_profiles p ON p.member_id=a.member_id
+      WHERE r.group_id=$1 AND r.ended_at IS NULL AND (r.listed OR r.host_id=$2)
+      ORDER BY (r.started_at IS NULL),COALESCE(r.scheduled_for,r.started_at),r.id`,[team,actor])
+    return c.json(result.rows)
+  })
+
+  api.post(lobby + '/sessions', async c => {
+    const {db,team,actor} = await groupAccess(c)
+    const input = z.object({name:z.string().trim().min(1).max(100),listed:z.boolean(),
+      scheduledFor:z.iso.datetime().nullable()}).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) throw new HttpError(400,'Enter a session name and valid start time')
+    const {name,listed,scheduledFor} = input.data
+    if (scheduledFor && Date.parse(scheduledFor) <= Date.now()) throw new HttpError(400,'Choose a future time or start now')
+    for (let attempt=0;attempt<3;attempt++) {
+      const code = randomBytes(6).toString('hex').toUpperCase()
+      const result = await db.query(`INSERT INTO live_rooms(group_id,presenter,host_id,session_name,listed,join_code,scheduled_for,started_at)
+        VALUES($1,$2,$2,$3,$4,$5,$6,CASE WHEN $6::timestamptz IS NULL THEN now() ELSE NULL END)
+        ON CONFLICT(join_code) DO NOTHING RETURNING id,session_name,join_code AS code,started_at`,
+        [team,actor,name,listed,code,scheduledFor])
+      if (result.rows[0]) return c.json(result.rows[0],201)
+    }
+    throw new HttpError(503,'Could not generate a session code. Try again.')
+  })
+
+  api.post(lobby + '/code', async c => {
+    const {db,team} = await groupAccess(c)
+    const input = z.object({code:codeInput}).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) throw new HttpError(400,'Enter the 12-character session code')
+    const {rows:[session]} = await db.query(`SELECT id,started_at,scheduled_for FROM live_rooms
+      WHERE group_id=$1 AND join_code=$2 AND ended_at IS NULL`,[team,input.data.code])
+    if (!session) throw new HttpError(404,'No session with that code in this team')
+    if (!session.started_at) throw new HttpError(409,'The host has not started this session yet')
+    return c.json({id:session.id})
+  })
+
+  for (const action of ['start','end'] as const) {
+    api.post(prefix + '/' + action, async c => {
+      const {db,team,actor} = await groupAccess(c)
+      const room = z.string().uuid().safeParse(c.req.param('session'))
+      if (!room.success) throw new HttpError(404,'Session unavailable')
+      const result = await db.query(`UPDATE live_rooms
+        SET started_at=CASE WHEN $4 THEN COALESCE(started_at,now()) ELSE started_at END,
+            ended_at=CASE WHEN $4 THEN NULL ELSE now() END
+        WHERE id=$1 AND group_id=$2 AND host_id=$3 AND ended_at IS NULL RETURNING id`,
+        [room.data,team,actor,action==='start'])
+      if (!result.rowCount) throw new HttpError(403,'Only the host can start or end this session')
+      if (action==='end') audioSignals.delete(room.data)
+      return c.json(result.rows[0])
+    })
   }
 
   api.post(prefix + '/join', async c => {
-    const { db, group, actor } = await access(c)
-    await db.query(`WITH room AS (
-      INSERT INTO live_rooms(group_id,presenter) VALUES($1,$2)
-      ON CONFLICT(group_id) DO UPDATE SET presenter=CASE WHEN EXISTS (
-        SELECT 1 FROM live_attendance a WHERE a.room=live_rooms.id AND a.account=live_rooms.presenter
-          AND a.seen>now()-interval '30 seconds'
-      ) THEN live_rooms.presenter ELSE excluded.presenter END RETURNING id
-    ) INSERT INTO live_attendance(room,account) SELECT id,$2 FROM room
-      ON CONFLICT(room,account) DO UPDATE SET seen=now()`, [group, actor])
-    return c.json({ ok: true })
+    const {db,team,actor} = await groupAccess(c)
+    const room = z.string().uuid().safeParse(c.req.param('session'))
+    const input = z.object({code:codeInput.optional()}).safeParse(await c.req.json().catch(() => null))
+    if (!room.success || !input.success) throw new HttpError(400,'Invalid session or code')
+    const result = await db.query(`INSERT INTO live_attendance(room,account)
+      SELECT id,$3 FROM live_rooms WHERE id=$1 AND group_id=$2 AND (listed OR host_id=$3 OR join_code=$4)
+        AND started_at IS NOT NULL AND ended_at IS NULL
+      ON CONFLICT(room,account) DO UPDATE SET seen=now() RETURNING room`,
+      [room.data,team,actor,input.data.code ?? null])
+    if (!result.rowCount) throw new HttpError(404,'Session unavailable. Ask the host for a valid code.')
+    return c.json({ok:true})
   })
 
   api.post(prefix + '/leave', async c => {
-    const { db, group, actor } = await access(c)
-    await db.query('DELETE FROM live_attendance USING live_rooms r WHERE room=r.id AND r.group_id=$1 AND account=$2', [group, actor])
+    const { db, room: roomId, actor } = await access(c)
+    await db.query('DELETE FROM live_attendance USING live_rooms r WHERE room=r.id AND r.id=$1 AND r.ended_at IS NULL AND account=$2', [roomId, actor])
     return c.json({ ok: true })
   })
 
   api.post(prefix + '/state', async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const result = await db.query(`WITH presence AS (
       UPDATE live_attendance a SET seen=now() FROM live_rooms r
-      WHERE a.room=r.id AND r.group_id=$1 AND a.account=$2 RETURNING a.room
-    ) SELECT r.id,r.document,r.page,r.reviewing,r.presenter,r.presenter=$2 AS controls,
+      WHERE a.room=r.id AND r.id=$1 AND r.ended_at IS NULL AND a.account=$2 RETURNING a.room
+    ) SELECT r.id,r.group_id,r.session_name,r.host_id=$2 AS host,
+      CASE WHEN r.host_id=$2 THEN r.join_code END AS code,
+      r.document,r.page,r.reviewing,r.presenter,r.presenter=$2 AS controls,
       (SELECT max(page) FROM live_pages WHERE room=r.id AND document=r.document) AS pages,
       (SELECT name FROM live_pages WHERE room=r.id AND document=r.document AND page=r.page) AS name
-    FROM live_rooms r JOIN presence p ON p.room=r.id`, [group, actor])
+    FROM live_rooms r JOIN presence p ON p.room=r.id`, [roomId, actor])
     const room = result.rows[0]
     if (!room) throw new HttpError(409, 'Join the session first')
     const [people, comments] = await Promise.all([
       db.query(`SELECT a.account,p.full_name FROM live_attendance a JOIN auth_accounts u ON u.id=a.account
         JOIN staff_profiles p ON p.member_id=u.member_id JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=$2
-        WHERE a.room=$1 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active ORDER BY p.full_name`, [room.id, group]),
+        WHERE a.room=$1 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active ORDER BY p.full_name`, [room.id, room.group_id]),
       db.query(`SELECT c.id,c.document,c.page,c.body,p.full_name,d.name FROM live_comments c
         JOIN auth_accounts u ON u.id=c.author JOIN staff_profiles p ON p.member_id=u.member_id
         JOIN live_pages d USING(room,document,page) WHERE c.room=$1 ORDER BY c.id DESC LIMIT 250`, [room.id]),
@@ -147,26 +238,28 @@ export function registerLiveRoom(api: Hono) {
   })
 
   api.get(prefix + '/audio-config', async c => {
-    await access(c)
+    const {db,room,actor} = await access(c)
+    const attendance = await db.query('SELECT 1 FROM live_attendance WHERE room=$1 AND account=$2',[room,actor])
+    if (!attendance.rowCount) throw new HttpError(403,'Join the session first')
     c.header('Cache-Control', 'private, no-store')
     return c.json({ iceServers: iceServers() })
   })
 
   api.post(prefix + '/audio-signal', bodyLimit({ maxSize: 32 * 1024 }), async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const input = audioSignal.safeParse(await c.req.json().catch(() => null))
     if (!input.success || input.data.peer === actor) throw new HttpError(400, 'Invalid audio signal')
     const { peer, connection, type, sdp } = input.data
     const { rows } = await db.query(`
       SELECT r.id,r.presenter FROM live_rooms r
-      WHERE r.group_id=$1 AND (
+      WHERE r.id=$1 AND r.ended_at IS NULL AND (
         SELECT count(*) FROM live_attendance a
         JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=r.group_id
         JOIN auth_accounts u ON u.id=a.account
         JOIN staff_profiles p ON p.member_id=u.member_id
         WHERE a.room=r.id AND a.account IN ($2,$3)
           AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active
-      )=2`, [group, actor, peer])
+      )=2`, [roomId, actor, peer])
     const room = rows[0]
     if (!room || room.presenter !== (type === 'offer' ? actor : peer)) {
       throw new HttpError(403, 'Join the session to connect to the presenter')
@@ -183,9 +276,9 @@ export function registerLiveRoom(api: Hono) {
   api.post(prefix + '/present', bodyLimit({maxSize: 11 * 1024 * 1024,
     onError: c => c.json({error:'Choose a file under 10 MB'},413),
   }), async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const allowed = await db.query(`SELECT 1 FROM live_rooms r JOIN live_attendance a ON a.room=r.id
-      WHERE r.group_id=$1 AND r.presenter=$2 AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [group, actor])
+      WHERE r.id=$1 AND r.ended_at IS NULL AND r.presenter=$2 AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [roomId, actor])
     if (!allowed.rowCount) throw new HttpError(403, 'Presenter access required')
     const file = (await c.req.parseBody())?.file
     if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) throw new HttpError(400, 'Choose a file under 10 MB')
@@ -194,9 +287,9 @@ export function registerLiveRoom(api: Hono) {
     const client = await db.connect()
     try {
       await client.query('BEGIN')
-      const { rows } = await client.query(`SELECT id FROM live_rooms r WHERE group_id=$1 AND presenter=$2
+      const { rows } = await client.query(`SELECT id FROM live_rooms r WHERE id=$1 AND ended_at IS NULL AND presenter=$2
         AND EXISTS (SELECT 1 FROM live_attendance WHERE room=r.id AND account=$2 AND seen>now()-interval '30 seconds')
-        FOR UPDATE`, [group, actor])
+        FOR UPDATE`, [roomId, actor])
       if (!rows.length) throw new HttpError(403, 'Presenter access required')
       const room = rows[0].id
       const document = randomUUID()
@@ -215,51 +308,61 @@ export function registerLiveRoom(api: Hono) {
   })
 
   api.get(prefix + '/page/:document/:page', async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const input = pageInput.safeParse({ document: c.req.param('document'), page: Number(c.req.param('page')) })
     if (!input.success) throw new HttpError(400, 'Invalid page')
     const { rows } = await db.query(`SELECT p.mime,p.bytes FROM live_pages p JOIN live_rooms r ON r.id=p.room
       JOIN live_attendance a ON a.room=r.id
-      WHERE r.group_id=$1 AND a.account=$2 AND a.seen>now()-interval '30 seconds'
-      AND p.document=$3 AND p.page=$4`, [group, actor, input.data.document, input.data.page])
+      WHERE r.id=$1 AND r.ended_at IS NULL AND a.account=$2 AND a.seen>now()-interval '30 seconds'
+      AND p.document=$3 AND p.page=$4`, [roomId, actor, input.data.document, input.data.page])
     if (!rows.length) throw new HttpError(404, 'Page unavailable')
     return new Response(new Uint8Array(rows[0].bytes), { headers: { 'Content-Type': rows[0].mime, 'X-Content-Type-Options': 'nosniff' } })
   })
 
   api.post(prefix + '/stage', async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const input = pageInput.extend({ reviewing: z.boolean() }).safeParse(await c.req.json().catch(() => null))
     if (!input.success) throw new HttpError(400, 'Invalid page')
     const { document, page, reviewing } = input.data
     const result = await db.query(`UPDATE live_rooms r SET document=$3,page=$4,reviewing=$5
-      WHERE group_id=$1 AND presenter=$2 AND EXISTS (SELECT 1 FROM live_attendance WHERE room=r.id AND account=$2 AND seen>now()-interval '30 seconds')
-      AND EXISTS (SELECT 1 FROM live_pages WHERE room=r.id AND document=$3 AND page=$4)`, [group, actor, document, page, reviewing])
+      WHERE id=$1 AND ended_at IS NULL AND presenter=$2 AND EXISTS (SELECT 1 FROM live_attendance WHERE room=r.id AND account=$2 AND seen>now()-interval '30 seconds')
+      AND EXISTS (SELECT 1 FROM live_pages WHERE room=r.id AND document=$3 AND page=$4)`, [roomId, actor, document, page, reviewing])
     if (!result.rowCount) throw new HttpError(403, 'Presenter access required')
     return c.json({ ok: true })
   })
 
+  api.post(prefix + '/reclaim', async c => {
+    const {db,room,actor} = await access(c)
+    const result = await db.query(`UPDATE live_rooms r SET presenter=$2
+      WHERE r.id=$1 AND r.host_id=$2 AND r.ended_at IS NULL AND EXISTS (
+        SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds'
+      )`,[room,actor])
+    if (!result.rowCount) throw new HttpError(403,'Only the joined host can take back presenting')
+    return c.json({ok:true})
+  })
+
   api.post(prefix + '/handoff', async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const input = z.object({ account:z.string().uuid() }).safeParse(await c.req.json().catch(() => null))
     if (!input.success) throw new HttpError(400, 'Choose a participant')
-    const result = await db.query(`UPDATE live_rooms r SET presenter=$3 WHERE r.group_id=$1 AND r.presenter=$2
+    const result = await db.query(`UPDATE live_rooms r SET presenter=$3 WHERE r.id=$1 AND r.ended_at IS NULL AND r.presenter=$2
       AND EXISTS (SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds')
       AND EXISTS (SELECT 1 FROM live_attendance a JOIN auth_group_members m ON m.account_id=a.account AND m.group_id=r.group_id
         JOIN auth_accounts u ON u.id=a.account JOIN staff_profiles p ON p.member_id=u.member_id
-        WHERE a.room=r.id AND a.account=$3 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active)`, [group, actor, input.data.account])
+        WHERE a.room=r.id AND a.account=$3 AND a.seen>now()-interval '30 seconds' AND u.enabled AND p.active)`, [roomId, actor, input.data.account])
     if (!result.rowCount) throw new HttpError(403, 'Only the presenter can pass control to a joined participant')
     return c.json({ ok: true })
   })
 
   api.post(prefix + '/comment', async c => {
-    const { db, group, actor } = await access(c)
+    const { db, room: roomId, actor } = await access(c)
     const input = pageInput.extend({ body: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json().catch(() => null))
     if (!input.success) throw new HttpError(400, 'Enter a comment')
     const { document, page, body } = input.data
     const result = await db.query(`INSERT INTO live_comments(room,document,page,author,body)
       SELECT r.id,$3,$4,$2,$5 FROM live_rooms r JOIN live_attendance a ON a.room=r.id
       JOIN live_pages p ON p.room=r.id AND p.document=$3 AND p.page=$4
-      WHERE r.group_id=$1 AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [group, actor, document, page, body])
+      WHERE r.id=$1 AND r.ended_at IS NULL AND a.account=$2 AND a.seen>now()-interval '30 seconds'`, [roomId, actor, document, page, body])
     if (!result.rowCount) throw new HttpError(403, 'Join the session first')
     return c.json({ ok: true }, 201)
   })

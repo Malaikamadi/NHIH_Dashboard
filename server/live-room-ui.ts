@@ -7,7 +7,7 @@ export const liveRoomMarkup = `
 #liveRoom button,#liveRoom input{width:auto;margin:0;max-width:100%}
 #liveRoom button{background:#203c45;color:#f1f9f8;border-color:#41616a}
 #liveRoom button:hover:enabled{background:#2a4c57}
-#liveRoom #liveJoin,#liveRoom button[aria-pressed="true"]{background:#9df0d6;color:#072922;border-color:transparent}
+#liveRoom #liveCreateSubmit,#liveRoom button[aria-pressed="true"]{background:#9df0d6;color:#072922;border-color:transparent}
 #liveRoom #liveLeave{color:#ffd5d5;border-color:#81585b}
 .live-header,.live-toolbar,.live-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .live-header,.live-toolbar{justify-content:space-between}
@@ -16,26 +16,63 @@ export const liveRoomMarkup = `
 .live-layout{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr);gap:16px}
 .live-layout aside,.live-presentation{background:#142c34;border:1px solid #31505a;border-radius:15px;padding:14px;min-width:0}
 .live-toolbar{padding-bottom:12px}
-#liveStage{width:100%;min-width:0;display:grid;place-items:center;min-height:240px;aspect-ratio:16/9;background:#07171d;border-radius:10px;padding:10px}
-#liveStage img{display:block;max-width:100%;max-height:min(58vh,100%);object-fit:contain}
+#liveStage{position:relative;overflow:hidden;width:100%;min-width:0;display:grid;place-items:center;min-height:240px;aspect-ratio:16/9;background:#07171d;border-radius:10px;padding:10px}
+#liveStage img{position:absolute;inset:10px;width:calc(100% - 20px);height:calc(100% - 20px);object-fit:contain}
 #livePage,#liveAudioStatus,#liveStatus{color:#a9c6cb}
 #livePage{margin:8px 0 0}
 #livePresentation:fullscreen,#livePresentation.live-expanded{background:#07171d;color:#eef9f8;padding:16px;display:flex;flex-direction:column}
 #liveRoom .live-expanded{position:fixed;inset:0;z-index:1000;border-radius:0;overflow:auto}
 #livePresentation:fullscreen #liveStage,.live-expanded #liveStage{flex:1;min-height:0;aspect-ratio:auto;overflow:hidden}
-#livePresentation:fullscreen #liveStage img,.live-expanded #liveStage img{width:100%;height:100%;max-height:100%;min-height:0}
+
 #livePeople{padding-left:20px;color:#c9dedf}
 #liveComments{max-height:280px;overflow:auto;overflow-wrap:anywhere}
 #liveComments>div{border-bottom:1px solid #31505a}
 #liveReactions{display:flex;gap:8px;margin-top:10px}
 #liveAudio{width:min(100%,280px)}
 #liveFile{color:#e4f2f3}
+#liveLobby {display:grid;gap:12px}
+.live-lobby-forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.live-lobby-forms form,.live-session-row {background:#142c34;border:1px solid #31505a;border-radius:12px;padding:14px;min-width:0}
+#liveRoom .live-lobby-forms input,#liveRoom .live-lobby-forms select {width:100%;color:#102b33;background:#fff}
+#liveRoom .live-lobby-forms form>button {margin-top:12px}
+#liveSessions {display:grid;gap:8px}
+.live-session-row {display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;overflow-wrap:anywhere}
+.live-session-row p {margin:4px 0;color:#c9dedf}
+#liveRoom #liveCodeDisplay {background:#e8f4f3;color:#12313c;max-width:100%;width:16ch}
+#liveRoom #liveSessionName {overflow-wrap:anywhere}
 @media(max-width:820px){.live-layout{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="liveRoom" aria-labelledby="liveHeading">
-<div class="live-header"><h3 id="liveHeading">Live working room</h3><button type="button" id="liveJoin">Join session</button></div>
+<div class="live-header"><h3 id="liveHeading">Live Working Room</h3></div>
+<div id="liveLobby">
+  <div class="live-lobby-forms">
+    <form id="liveCreateForm">
+      <h4>Create a session</h4>
+      <label for="liveName">Session name</label><input id="liveName" required maxlength="100" placeholder="e.g. HMIS weekly review">
+      <label for="liveVisibility">Who can find it?</label><select id="liveVisibility"><option value="listed">List in this team</option><option value="code">Join with a code only</option></select>
+      <label for="liveSchedule">Schedule for later (optional, local time)</label><input id="liveSchedule" type="datetime-local">
+      <button id="liveCreateSubmit">Start session</button>
+    </form>
+    <form id="liveCodeForm">
+      <h4>Join with a code</h4>
+      <label for="liveCodeInput">Session code</label><input id="liveCodeInput" required maxlength="12" minlength="12" autocomplete="off" spellcheck="false">
+      <button>Join session</button>
+    </form>
+  </div>
+  <div class="live-header"><h4>Team sessions</h4><button type="button" id="liveRefreshList">Refresh sessions</button></div>
+  <div id="liveSessions"></div>
+</div>
 <p id="liveStatus" role="status"></p>
 <div id="liveInside" hidden>
+<div class="live-header">
+  <h4 id="liveSessionName"></h4>
+  <div class="live-actions" id="liveHostControls" hidden>
+    <input id="liveCodeDisplay" readonly aria-label="Shareable session code">
+    <button type="button" id="liveCopyCode">Copy code</button>
+    <button type="button" id="liveReclaim" hidden>Take back presenting</button>
+    <button type="button" id="liveEnd">End session</button>
+  </div>
+</div>
 <div class="live-layout"><div>
 <div class="live-presentation" id="livePresentation">
 <div class="live-toolbar"><h4 id="liveTitle">Shared presentation</h4>
@@ -67,8 +104,9 @@ export const liveRoomMarkup = `
 
 export const liveRoomScript = String.raw`
 const liveEl = id => document.getElementById(id);
-let liveGroup = '', liveState, liveTimer, liveBusy = false, liveStageKey = '', liveDiscussionKey = '';
-const livePath = (group, action) => 'workspace/' + group + '/live/' + action;
+let liveGroup = '', liveTeam = '', liveState, liveTimer, liveBusy = false, liveStageKey = '', liveDiscussionKey = '';
+const lobbyPath = (team,action) => 'workspace/' + team + '/live/' + action;
+const livePath = (session, action, team = liveTeam || teamGroup.value) => lobbyPath(team,'session/' + session + '/' + action);
 const liveStatus = message => { liveEl('liveStatus').textContent = message; };
 async function refreshLive() {
   if (!liveGroup || liveBusy) return;
@@ -79,6 +117,10 @@ async function refreshLive() {
     if (group !== liveGroup) return;
     liveState = state;
     liveStatus('');
+    liveEl('liveSessionName').textContent = state.session_name;
+    liveEl('liveHostControls').hidden = !state.host;
+    liveEl('liveReclaim').hidden = state.controls;
+    liveEl('liveCodeDisplay').value = state.code || '';
     liveEl('liveTitle').textContent = state.name || 'Shared presentation';
     liveEl('liveControls').hidden = !state.controls;
     liveEl('livePrev').disabled = !state.document || state.page <= 1;
@@ -135,7 +177,7 @@ async function refreshLive() {
     liveEl('liveCommentForm').hidden = liveEl('liveReactions').hidden = !state.document;
   } catch (error) {
     if (group === liveGroup) {
-      if ([401,403,409].includes(error.status)) await leaveLive();
+      if ([401,403,404,409].includes(error.status)) await leaveLive();
       liveStatus(error.message);
     }
   } finally { liveBusy = false; }
@@ -152,44 +194,155 @@ async function liveAction(action, body) {
   }
 }
 async function leaveLive() {
-  const group = liveGroup;
+  const session = liveGroup, team = liveTeam;
   liveGroup = '';
+  liveTeam = '';
   liveState = null;
   exitPresentation();
   stopLiveAudio();
   clearInterval(liveTimer);
   liveEl('liveInside').hidden = true;
-  liveEl('liveJoin').hidden = false;
+  liveEl('liveLobby').hidden = false;
   liveStatus('');
-  if (group) await request(livePath(group,'leave'),{}).catch(() => {});
+  if (session) await request(livePath(session,'leave',team),{}).catch(() => {});
+  void loadLiveSessions();
 }
-liveEl('liveJoin').onclick = async () => {
-  const group = teamGroup.value;
-  if (!group || liveGroup) return;
-  liveEl('liveJoin').disabled = true;
+
+let joiningSession = false, lobbyLoad = 0;
+async function joinLive(session, code, team = teamGroup.value) {
+  if (!team || liveGroup || joiningSession) return;
+  joiningSession = true;
   try {
-    await request(livePath(group,'join'),{});
-    if (group !== teamGroup.value || liveEl('teamPanel').hidden) {
-      await request(livePath(group,'leave'),{});
+    await request(livePath(session,'join',team),code ? {code} : {});
+    if (team !== teamGroup.value || liveEl('teamPanel').hidden) {
+      await request(livePath(session,'leave',team),{});
       return;
     }
-    liveGroup = group;
+    liveGroup = session;
+    liveTeam = team;
     liveEl('liveControls').hidden = true;
+    liveEl('liveHostControls').hidden = true;
+    liveEl('liveSessionName').textContent = '';
     liveEl('liveFullscreen').disabled = true;
     liveEl('liveStage').replaceChildren();
-    liveStageKey = '';
+    liveEl('livePeople').replaceChildren();
+    liveEl('liveComments').replaceChildren();
+    liveEl('liveNote').value = '';
+    liveStageKey = liveDiscussionKey = '';
     liveEl('liveInside').hidden = false;
-    liveEl('liveJoin').hidden = true;
+    liveEl('liveLobby').hidden = true;
     liveTimer = setInterval(refreshLive, 1500);
     await refreshLive();
   } catch (error) { liveStatus(error.message); }
-  finally { liveEl('liveJoin').disabled = false; }
+  finally { joiningSession = false; }
+}
+
+async function loadLiveSessions() {
+  const team = teamGroup.value;
+  const generation = ++lobbyLoad;
+  if (liveGroup || liveEl('teamPanel').hidden) return;
+  const list = liveEl('liveSessions');
+  liveEl('liveCreateForm').hidden = liveEl('liveCodeForm').hidden = !team;
+  if (!team) {
+    list.replaceChildren(paragraph('Choose a functional group to see its sessions.'));
+    return;
+  }
+  try {
+    const sessions = await request(lobbyPath(team,'sessions'));
+    if (generation !== lobbyLoad || team !== teamGroup.value || liveGroup) return;
+    list.replaceChildren();
+    if (!sessions.length) list.append(paragraph('No live or scheduled sessions in this team.'));
+    for (const session of sessions) {
+      const row = document.createElement('div');
+      row.className = 'live-session-row';
+      const meta = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = session.session_name;
+      const timing = session.started_at ? 'Live' : 'Scheduled for ' +
+        new Date(session.scheduled_for).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
+      meta.append(name,paragraph(timing + ' · Hosted by ' + session.host_name + (session.code ? ' · Code: ' + session.code : '')));
+      row.append(meta);
+      if (session.started_at || session.host) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = session.started_at ? 'Join' : 'Go live';
+        button.setAttribute('aria-label',button.textContent + ' ' + session.session_name);
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            if (!session.started_at) await request(livePath(session.id,'start',team),{});
+            await joinLive(session.id,undefined,team);
+          } catch (error) { liveStatus(error.message); }
+          finally { button.disabled = false; }
+        };
+        row.append(button);
+      }
+      list.append(row);
+    }
+  } catch (error) { if (generation === lobbyLoad) liveStatus(error.message); }
+}
+liveEl('liveRefreshList').onclick = loadLiveSessions;
+liveEl('liveSchedule').onchange = event => {
+  liveEl('liveCreateSubmit').textContent = event.target.value ? 'Schedule session' : 'Start session';
+};
+liveEl('liveCreateForm').onsubmit = async event => {
+  event.preventDefault();
+  const team = teamGroup.value;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const when = liveEl('liveSchedule').value;
+    const session = await request(lobbyPath(team,'sessions'),{
+      name:liveEl('liveName').value,listed:liveEl('liveVisibility').value === 'listed',
+      scheduledFor:when ? new Date(when).toISOString() : null
+    });
+    if (team !== teamGroup.value) return;
+    event.target.reset();
+    liveEl('liveCreateSubmit').textContent = 'Start session';
+    if (session.started_at) await joinLive(session.id,undefined,team);
+    else {
+      liveStatus('Session scheduled. Share this code: ' + session.code);
+      await loadLiveSessions();
+    }
+  } catch (error) { liveStatus(error.message); }
+  finally { button.disabled = false; }
+};
+liveEl('liveCodeForm').onsubmit = async event => {
+  event.preventDefault();
+  const team = teamGroup.value;
+  const code = liveEl('liveCodeInput').value.trim().toUpperCase();
+  event.submitter.disabled = true;
+  try {
+    const session = await request(lobbyPath(team,'code'),{code});
+    if (team === teamGroup.value) await joinLive(session.id,code,team);
+  } catch (error) { liveStatus(error.message); }
+  finally { event.submitter.disabled = false; }
+};
+liveEl('liveReclaim').onclick = () => liveAction('reclaim',{});
+liveEl('liveEnd').onclick = async () => {
+  if (!liveGroup || !liveState?.host || !window.confirm('End this session for everyone?')) return;
+  try {
+    await request(livePath(liveGroup,'end'),{});
+    await leaveLive();
+    liveStatus('Session ended.');
+  } catch (error) { liveStatus(error.message); }
+};
+liveEl('liveCopyCode').onclick = async () => {
+  const field = liveEl('liveCodeDisplay');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    liveStatus('Session code copied.');
+  } catch {
+    field.focus();
+    field.select();
+  }
 };
 liveEl('liveLeave').onclick = leaveLive;
 teamGroup.addEventListener('change', leaveLive);
 for (const button of workspaceButtons) {
   if (button.dataset.panel !== 'teamPanel') button.addEventListener('click', leaveLive);
 }
+setInterval(loadLiveSessions,15000);
 for (const [control,change] of [['livePrev',-1],['liveNext',1],['liveReview',0]]) {
   liveEl(control).onclick = () => {
     const {document,page,reviewing} = liveState;

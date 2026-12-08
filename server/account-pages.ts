@@ -252,6 +252,7 @@ async function loadWorkspace() {
 }
 
 async function loadTeam() {
+  void loadLiveSessions();
   const generation = ++teamLoad;
   const group = teamGroup.value;
   const docs = document.getElementById('teamDocuments');
