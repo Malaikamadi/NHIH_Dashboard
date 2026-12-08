@@ -1,25 +1,55 @@
+import { liveRoomAudioScript } from './live-room-audio-ui'
+
 export const liveRoomMarkup = `
 <style>
-#liveRoom{background:#14231f;color:#eff8f3;padding:16px;border-radius:14px;margin:16px 0}
-#liveRoom button,#liveRoom input{width:auto;margin:4px}
-#liveStage{display:grid;place-items:center;min-height:220px;background:#09130f;border-radius:8px;padding:12px}
-#liveStage img{display:block;max-width:100%;max-height:65vh;object-fit:contain}
-.live-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
-#liveComments{max-height:300px;overflow:auto;overflow-wrap:anywhere}
-@media(max-width:700px){.live-layout{grid-template-columns:1fr}}
+#liveRoom{background:#0d2229;color:#eef9f8;padding:clamp(16px,3vw,28px);border-radius:20px;margin:20px 0}
+#liveRoom h3,#liveRoom h4{margin:0}
+#liveRoom button,#liveRoom input{width:auto;margin:0;max-width:100%}
+#liveRoom button{background:#203c45;color:#f1f9f8;border-color:#41616a}
+#liveRoom button:hover:enabled{background:#2a4c57}
+#liveRoom #liveJoin,#liveRoom button[aria-pressed="true"]{background:#9df0d6;color:#072922;border-color:transparent}
+#liveRoom #liveLeave{color:#ffd5d5;border-color:#81585b}
+.live-header,.live-toolbar,.live-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.live-header,.live-toolbar{justify-content:space-between}
+.live-header{margin-bottom:12px}
+.live-actions{margin-top:12px}
+.live-layout{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr);gap:16px}
+.live-layout aside,.live-presentation{background:#142c34;border:1px solid #31505a;border-radius:15px;padding:14px;min-width:0}
+.live-toolbar{padding-bottom:12px}
+#liveStage{width:100%;min-width:0;display:grid;place-items:center;min-height:240px;aspect-ratio:16/9;background:#07171d;border-radius:10px;padding:10px}
+#liveStage img{display:block;max-width:100%;max-height:min(58vh,100%);object-fit:contain}
+#livePage,#liveAudioStatus,#liveStatus{color:#a9c6cb}
+#livePage{margin:8px 0 0}
+#livePresentation:fullscreen,#livePresentation.live-expanded{background:#07171d;color:#eef9f8;padding:16px;display:flex;flex-direction:column}
+#liveRoom .live-expanded{position:fixed;inset:0;z-index:1000;border-radius:0;overflow:auto}
+#livePresentation:fullscreen #liveStage,.live-expanded #liveStage{flex:1;min-height:0;aspect-ratio:auto;overflow:hidden}
+#livePresentation:fullscreen #liveStage img,.live-expanded #liveStage img{width:100%;height:100%;max-height:100%;min-height:0}
+#livePeople{padding-left:20px;color:#c9dedf}
+#liveComments{max-height:280px;overflow:auto;overflow-wrap:anywhere}
+#liveComments>div{border-bottom:1px solid #31505a}
+#liveReactions{display:flex;gap:8px;margin-top:10px}
+#liveAudio{width:min(100%,280px)}
+#liveFile{color:#e4f2f3}
+@media(max-width:820px){.live-layout{grid-template-columns:minmax(0,1fr)}}
 </style>
-<section id="liveRoom">
-<h3>Live working room</h3><button type="button" id="liveJoin">Join session</button>
+<section id="liveRoom" aria-labelledby="liveHeading">
+<div class="live-header"><h3 id="liveHeading">Live working room</h3><button type="button" id="liveJoin">Join session</button></div>
 <p id="liveStatus" role="status"></p>
 <div id="liveInside" hidden>
 <div class="live-layout"><div>
-<h4 id="liveTitle">Shared presentation</h4>
+<div class="live-presentation" id="livePresentation">
+<div class="live-toolbar"><h4 id="liveTitle">Shared presentation</h4>
+<div class="live-toolbar">
+<button type="button" id="liveFullscreen" disabled aria-pressed="false">Full screen</button>
+<span id="liveFullscreenControls" hidden><button type="button" id="liveFullscreenPrev">Previous</button> <button type="button" id="liveFullscreenNext">Next</button></span>
+</div></div>
 <div id="liveStage"></div>
 <p id="livePage" aria-live="polite"></p>
+</div>
 <div id="liveControls" hidden>
 <label for="liveFile">Present PDF or image</label><input id="liveFile" type="file" accept="application/pdf,image/png,image/jpeg,image/webp">
-<button type="button" id="livePrev">Previous</button><button type="button" id="liveNext">Next</button>
-<button type="button" id="liveReview">Review comments</button>
+<div class="live-actions"><button type="button" id="livePrev">Previous</button><button type="button" id="liveNext">Next</button>
+<button type="button" id="liveReview">Review comments</button></div>
 <label for="liveHandoff">Pass presenting to</label><select id="liveHandoff"></select>
 </div></div><aside>
 <h4>In this session</h4><ul id="livePeople"></ul>
@@ -27,7 +57,11 @@ export const liveRoomMarkup = `
 <form id="liveCommentForm"><label for="liveNote">Comment on shared page</label><textarea id="liveNote" required maxlength="1000"></textarea><button>Post comment</button></form>
 <div id="liveReactions"><button type="button" aria-label="Thumbs up">👍</button><button type="button" aria-label="Applause">👏</button><button type="button" aria-label="Question">❓</button></div>
 </aside></div>
+<div class="live-actions">
+<button type="button" id="liveMic" aria-pressed="false" hidden>Turn on microphone</button>
+<audio id="liveAudio" controls aria-label="Presenter audio" hidden></audio>
 <button type="button" id="liveLeave">Leave session</button>
+</div><p id="liveAudioStatus" role="status"></p>
 </div></section>
 `
 
@@ -49,6 +83,11 @@ async function refreshLive() {
     liveEl('liveControls').hidden = !state.controls;
     liveEl('livePrev').disabled = !state.document || state.page <= 1;
     liveEl('liveNext').disabled = !state.document || state.page >= state.pages;
+    liveEl('liveFullscreen').disabled = !state.document;
+    liveEl('liveFullscreenPrev').disabled = liveEl('livePrev').disabled;
+    liveEl('liveFullscreenNext').disabled = liveEl('liveNext').disabled;
+    updateFullscreen();
+    void syncLiveAudio(state, group);
     liveEl('liveReview').disabled = !state.document;
     liveEl('liveReview').textContent = state.reviewing ? 'Resume presentation' : 'Review comments';
     liveEl('livePage').textContent = state.document ? 'Page ' + state.page + ' of ' + state.pages : 'Waiting for the presenter to share a file.';
@@ -95,7 +134,10 @@ async function refreshLive() {
     }
     liveEl('liveCommentForm').hidden = liveEl('liveReactions').hidden = !state.document;
   } catch (error) {
-    if (group === liveGroup) liveStatus(error.message);
+    if (group === liveGroup) {
+      if ([401,403,409].includes(error.status)) await leaveLive();
+      liveStatus(error.message);
+    }
   } finally { liveBusy = false; }
 }
 async function liveAction(action, body) {
@@ -113,6 +155,8 @@ async function leaveLive() {
   const group = liveGroup;
   liveGroup = '';
   liveState = null;
+  exitPresentation();
+  stopLiveAudio();
   clearInterval(liveTimer);
   liveEl('liveInside').hidden = true;
   liveEl('liveJoin').hidden = false;
@@ -130,6 +174,10 @@ liveEl('liveJoin').onclick = async () => {
       return;
     }
     liveGroup = group;
+    liveEl('liveControls').hidden = true;
+    liveEl('liveFullscreen').disabled = true;
+    liveEl('liveStage').replaceChildren();
+    liveStageKey = '';
     liveEl('liveInside').hidden = false;
     liveEl('liveJoin').hidden = true;
     liveTimer = setInterval(refreshLive, 1500);
@@ -148,6 +196,37 @@ for (const [control,change] of [['livePrev',-1],['liveNext',1],['liveReview',0]]
     return liveAction('stage',{document,page:page+change,reviewing:change ? reviewing : !reviewing});
   };
 }
+const presentation = liveEl('livePresentation');
+const fullscreenButton = liveEl('liveFullscreen');
+const presentationExpanded = () => document.fullscreenElement === presentation || presentation.classList.contains('live-expanded');
+function updateFullscreen() {
+  const expanded = presentationExpanded();
+  fullscreenButton.textContent = expanded ? 'Exit full screen' : 'Full screen';
+  fullscreenButton.setAttribute('aria-pressed', String(expanded));
+  liveEl('liveFullscreenControls').hidden = !expanded || !liveState?.controls;
+}
+function exitPresentation() {
+  if (document.fullscreenElement === presentation) document.exitFullscreen().catch(() => {});
+  presentation.classList.remove('live-expanded');
+  updateFullscreen();
+}
+fullscreenButton.onclick = async () => {
+  if (presentationExpanded()) return exitPresentation();
+  try {
+    if (!presentation.requestFullscreen) throw Error();
+    await presentation.requestFullscreen();
+    if (!liveGroup) exitPresentation();
+  } catch {
+    if (liveGroup) presentation.classList.add('live-expanded');
+  }
+  updateFullscreen();
+};
+document.addEventListener('fullscreenchange', updateFullscreen);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && presentation.classList.contains('live-expanded')) exitPresentation();
+});
+liveEl('liveFullscreenPrev').onclick = () => liveEl('livePrev').click();
+liveEl('liveFullscreenNext').onclick = () => liveEl('liveNext').click();
 liveEl('liveHandoff').onchange = event => {
   if (event.target.value) liveAction('handoff',{account:event.target.value});
 };
@@ -178,4 +257,4 @@ for (const button of liveEl('liveReactions').querySelectorAll('button')) {
     return liveAction('comment',{document,page,body:button.textContent});
   };
 }
-`
+` + liveRoomAudioScript
