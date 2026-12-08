@@ -1,6 +1,8 @@
 import type { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { z } from 'zod'
+import { displayStatus } from '../src/utils/metrics'
+import { getAssignedTasks } from './db'
 import { identity } from './account-auth'
 import { HttpError } from './errors'
 import { getPostgresPool } from './postgres'
@@ -132,6 +134,22 @@ export function registerTeamWorkspace(api: Hono) {
     ])
     if (!result.rows[0].group_id) throw new HttpError(400, 'Select an existing group and an enabled staff account')
     return c.json({ added: result.rows[0].added, groupId: result.rows[0].group_id })
+  })
+
+  api.get('/account/workspace/operations-tasks', async c => {
+    const actor = await identity(getCookie(c, 'nhih_session') ?? '')
+    const tasks = await getAssignedTasks(actor.member_id)
+    const now = new Date()
+    c.header('Cache-Control', 'private, no-store')
+    return c.json(tasks.map(task => ({
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      dueDate: task.dueDate,
+      status: displayStatus(task, now),
+      priority: task.priority,
+      progress: task.progress,
+    })))
   })
 
   api.get('/account/workspace', async c => {

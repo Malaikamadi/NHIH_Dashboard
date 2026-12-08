@@ -24,7 +24,7 @@ body.workspace main{margin:24px auto;max-width:1120px}
 #teamPanel form,#personal form{max-width:620px}
 .team-actions{display:flex;gap:12px;flex-wrap:wrap}
 .team-actions button{width:auto}
-</style></head><body><main><header><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1>NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2>${activate?'Activate your account':'Sign in'}</h2><p>${activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"><label for="username">Username</label><input id="username" autocomplete="username" required minlength="3" maxlength="100"><label for="password">Password</label><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024">${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':''}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><h2 id="name"></h2><p id="role"></p><p id="groups"></p><p id="permissions"></p><nav class="workspace-nav" aria-label="Staff workspace"><button type="button" data-panel="personal" aria-current="true">My Workspace</button><button type="button" data-panel="teamPanel">Team Workspace</button><button type="button" data-panel="messagesPanel">Messages</button><button type="button" data-panel="groupManagement" hidden>Group Management</button><button type="button" data-panel="admin" hidden>Hub Management</button></nav><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl><div><dt>Staff member</dt><dd id="personalName"></dd></div><div><dt>Designation</dt><dd id="personalTitle"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl><h3>My assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div></article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
+</style></head><body><main><header><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1>NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2>${activate?'Activate your account':'Sign in'}</h2><p>${activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"><label for="username">Username</label><input id="username" autocomplete="username" required minlength="3" maxlength="100"><label for="password">Password</label><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024">${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':''}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><h2 id="name"></h2><p id="role"></p><p id="groups"></p><p id="permissions"></p><nav class="workspace-nav" aria-label="Staff workspace"><button type="button" data-panel="personal" aria-current="true">My Workspace</button><button type="button" data-panel="teamPanel">Team Workspace</button><button type="button" data-panel="messagesPanel">Messages</button><button type="button" data-panel="groupManagement" hidden>Group Management</button><button type="button" data-panel="admin" hidden>Hub Management</button></nav><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl><div><dt>Staff member</dt><dd id="personalName"></dd></div><div><dt>Designation</dt><dd id="personalTitle"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl><h3>My Tasks</h3><div id="operationsTasks" class="work-list" aria-live="polite"></div><h3>Team Workspace assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div></article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
 ${liveRoomMarkup}<p id="teamStatus" role="status"></p><p id="teamOverview"></p>
 <section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
 <div id="sessionTools" class="team-actions"></div><p id="sessionFilter" role="status"></p></section>
@@ -44,6 +44,7 @@ for (const button of workspaceButtons) {
       document.getElementById(item.dataset.panel).hidden = !selected;
       item.setAttribute('aria-current', String(selected));
     }
+    if (button.dataset.panel === 'personal') loadOperationsTasks();
     if (button.dataset.panel === 'teamPanel') loadTeam();
     if (button.dataset.panel === 'groupManagement') loadMemberships();
     if (button.dataset.panel !== 'messagesPanel') document.getElementById('chat').hidden = true;
@@ -197,7 +198,54 @@ function renderTasks(container, tasks) {
   }
 }
 
+let operationsTasksLoading = false;
+let operationsTasksVersion;
+async function loadOperationsTasks() {
+  if (!current || document.hidden || document.getElementById('personal').hidden || operationsTasksLoading) return;
+  operationsTasksLoading = true;
+  const list = document.getElementById('operationsTasks');
+  try {
+    const tasks = await request('workspace/operations-tasks');
+    const version = JSON.stringify(tasks);
+    if (version === operationsTasksVersion) return;
+    const statuses = {
+      not_started: 'Not started',
+      in_progress: 'In progress',
+      under_review: 'Under review',
+      overdue: 'Overdue',
+      completed: 'Completed'
+    };
+    const dueDate = new Intl.DateTimeFormat('en-GB', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Freetown'
+    });
+    list.replaceChildren();
+    if (!tasks.length) list.append(paragraph('No Dashboard or Command Desk tasks assigned to you.'));
+    for (const task of tasks) {
+      const details = document.createElement('details');
+      details.open = true;
+      const title = document.createElement('summary');
+      title.textContent = task.title + ' · ' + statuses[task.status];
+      details.append(title);
+      if (task.description) details.append(paragraph(task.description));
+      details.append(paragraph(
+        'Due ' + dueDate.format(new Date(task.dueDate)) + ' · ' +
+        task.priority + ' priority · ' + task.progress + '% complete'
+      ));
+      list.append(details);
+    }
+    operationsTasksVersion = version;
+  } catch (error) {
+    operationsTasksVersion = undefined;
+    list.replaceChildren(paragraph(error.message));
+  } finally {
+    operationsTasksLoading = false;
+  }
+}
+setInterval(loadOperationsTasks, 30000);
+document.addEventListener('visibilitychange', loadOperationsTasks);
+
 async function loadWorkspace() {
+  void loadOperationsTasks();
   const personal = document.getElementById('personalTasks');
   try {
     const data = await request('workspace');
