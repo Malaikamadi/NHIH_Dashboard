@@ -20,7 +20,7 @@ function input<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 let schemaReady: Promise<void> | undefined
-function ensureFileSchema() {
+export function ensureFileSchema() {
   schemaReady ??= (async () => {
     const db = getPostgresPool()
     const result = await db.query(`SELECT to_regclass('personal_folders') IS NOT NULL
@@ -41,6 +41,16 @@ async function actorId(c: Context): Promise<string> {
   const actor = await identity(getCookie(c, 'nhih_session') ?? '')
   await ensureFileSchema()
   return actor.id
+}
+
+export function personalFileDownload(name: string, content: Buffer) {
+  const filename = encodeURIComponent(Buffer.from(name).toString('utf8')).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))
+  return new Response(new Uint8Array(content), { headers: {
+    'Cache-Control': 'private, no-store',
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': "attachment; filename*=UTF-8''" + filename,
+    'X-Content-Type-Options': 'nosniff',
+  }})
 }
 
 export function registerPersonalFiles(api: Hono) {
@@ -110,13 +120,7 @@ export function registerPersonalFiles(api: Hono) {
       ))`, [file,actor])
     const row = result.rows[0]
     if (!row) throw new HttpError(404, 'File unavailable')
-    const filename = encodeURIComponent(row.name.toWellFormed()).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))
-    return new Response(new Uint8Array(row.content), { headers: {
-      'Cache-Control': 'private, no-store',
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': "attachment; filename*=UTF-8''" + filename,
-      'X-Content-Type-Options': 'nosniff',
-    }})
+    return personalFileDownload(row.name, row.content)
   })
 
   api.get(prefix + '/:file/shares', async c => {
