@@ -7,6 +7,22 @@ try {
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto('http://localhost:8788/api/account/sign-in')
   await page.getByRole('heading',{name:'NHIH Staff Access'}).waitFor()
+  // Use a synthetic page so the real Staff Access CSP is tested without a staff session.
+  const presentationPage = '/api/account/workspace/test/live/page/test/1'
+  await page.route('**' + presentationPage, route => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQVDIGAACuAGcVHqFfAAAAAElFTkSuQmCC', 'base64'),
+  }))
+  assert.equal(await page.evaluate(async src => {
+    const image = new Image()
+    image.src = src
+    try {
+      await image.decode()
+      return image.naturalWidth
+    } catch {
+      return 0
+    }
+  }, presentationPage), 1, 'Staff Access must allow loading its own presentation pages')
   await page.getByLabel('Username',{exact:true}).fill('nonexistent-preview-user')
   await page.getByLabel('Password',{exact:true}).fill('InvalidPreviewPassword123')
   await page.getByRole('button',{name:'Sign in',exact:true}).click()
