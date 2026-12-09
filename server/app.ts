@@ -1,3 +1,4 @@
+import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
@@ -30,6 +31,7 @@ import {
 import * as power from './power'
 import * as staff from './staff'
 import * as accounts from './account-auth'
+import { registerStaffAnnouncements } from './staff-announcements'
 import * as chat from './direct-messages'
 import * as activation from './staff-activation'
 import { getPostgresPool } from './postgres'
@@ -74,7 +76,7 @@ function isVisitorSummaryPath(path: string): boolean {
 api.use('*', async (c, next) => {
   const path = c.req.path
   if (c.req.method === 'OPTIONS') return next()
-  if (/^(?:\/api)?\/(?:account|connect)\//.test(path)) {
+  if (/^(?:\/api)?\/(?:account|connect|staff)\//.test(path)) {
     if (process.env.NHIH_ACCOUNTS_PREVIEW !== '1') throw new HttpError(404, 'Not available')
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const origin = c.req.header('origin')
@@ -453,13 +455,26 @@ api.post('/notification-ack', async (c) => {
 
 
 // Preview only: never enable before isolated security tests.
+function staffPageHeaders(c: Context) {
+  c.header('Referrer-Policy','no-referrer')
+  c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+}
 for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
   api.get(path,c=>{
-    c.header('Referrer-Policy','no-referrer')
-    c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+    staffPageHeaders(c)
     return c.html(accountPage(activate))
   })
 }
+api.get('/staff/workspace',async c => {
+  staffPageHeaders(c)
+  try {
+    await accounts.identity(getCookie(c,'nhih_session') ?? '')
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 401) return c.redirect('/api/account/sign-in')
+    throw error
+  }
+  return c.html(accountPage(false,true))
+})
 const loginAttempts = new Map<string,{count:number,until:number}>()
 api.post('/account/activate', async c => {
   const body=await readBody(c,z.object({
@@ -551,6 +566,8 @@ api.post('/account/logout',async c=>{
   deleteCookie(c,'nhih_session',{path:'/',secure:true})
   return c.json({ok:true})
 })
+registerStaffAnnouncements(api)
+api.get('/connect/overview',async c=>c.json(await chat.overview(getCookie(c,'nhih_session')??'')))
 api.get('/connect/directory',async c=>c.json(await chat.directory(getCookie(c,'nhih_session')??'')))
 api.get('/connect/messages/:peer',async c=>c.json(await chat.history(getCookie(c,'nhih_session')??'',c.req.param('peer'),c.req.query('before'))))
 api.post('/connect/messages/:peer',async c=>{

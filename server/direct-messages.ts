@@ -25,6 +25,26 @@ export async function directory(token: string) {
      FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
      WHERE a.enabled AND p.active AND a.id<>$1 ORDER BY p.full_name,a.id`, [self])).rows
 }
+export async function overview(token: string) {
+  const self = await requireAccount(token)
+  const result = await getPostgresPool().query(`
+    WITH unread AS (
+      SELECT count(*)::int AS count FROM direct_messages WHERE recipient_id=$1 AND read_at IS NULL
+    ), recent AS (
+      SELECT id, recipient_id AS peer, body, created_at FROM direct_messages WHERE sender_id=$1
+      UNION ALL
+      SELECT id, sender_id AS peer, body, created_at FROM direct_messages WHERE recipient_id=$1
+    ), latest AS (
+      SELECT DISTINCT ON (peer) id,peer,body,created_at FROM recent ORDER BY peer,id DESC
+    )
+    SELECT unread.count AS unread,COALESCE((SELECT json_agg(rows ORDER BY rows.id DESC) FROM (
+      SELECT l.id,l.peer,left(l.body,180) AS excerpt,l.created_at,p.full_name
+      FROM latest l JOIN auth_accounts a ON a.id=l.peer JOIN staff_profiles p ON p.member_id=a.member_id
+      WHERE a.enabled AND p.active ORDER BY l.id DESC LIMIT 4
+    ) rows),'[]'::json) AS recent FROM unread
+  `,[self])
+  return result.rows[0]
+}
 export async function history(token: string, peer: string, before?: string) {
   const self = await requireAccount(token)
   peer = peerId(peer)
