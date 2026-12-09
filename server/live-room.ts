@@ -35,6 +35,11 @@ function ensureSessions() {
       const sql = await readFile(resolve('db/live-staff-access.sql'),'utf8')
       await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-live-staff-access-schema'));" + sql)
     }
+    const visits = await db.query("SELECT to_regclass('live_session_visits') IS NOT NULL AS ready")
+    if (!visits.rows[0].ready) {
+      const sql = await readFile(resolve('db/live-session-visits.sql'),'utf8')
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-live-session-visits-schema'));" + sql)
+    }
   })().catch(error => { sessionsReady = undefined; throw error })
   return sessionsReady
 }
@@ -135,13 +140,35 @@ export function registerLiveRoom(api: Hono) {
     const {db,actor} = await staffAccess(c)
     const result = await db.query(`SELECT r.id,r.session_name,r.scheduled_for,r.started_at,r.host_id=$1 AS host,
       CASE WHEN r.host_id=$1 THEN r.join_code END AS code,p.full_name AS host_name,
-      EXISTS(SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) AS invited
+      EXISTS(SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) AS invited,
+      EXISTS(SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1) AS joined,
+      (SELECT count(*)::int FROM live_attendance a JOIN auth_accounts u ON u.id=a.account
+        JOIN staff_profiles s ON s.member_id=u.member_id
+        WHERE a.room=r.id AND a.seen>now()-interval '30 seconds' AND u.enabled AND s.active) AS participants
       FROM live_rooms r JOIN auth_accounts a ON a.id=r.host_id
       JOIN staff_profiles p ON p.member_id=a.member_id
       WHERE r.ended_at IS NULL AND (r.listed OR r.host_id=$1 OR EXISTS(
-        SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1))
+        SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) OR EXISTS(
+        SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1))
       ORDER BY (r.started_at IS NULL),COALESCE(r.scheduled_for,r.started_at),r.id`,[actor])
     return c.json(result.rows)
+  })
+
+  api.get(lobby + '/history',async c => {
+    const {db,actor}=await staffAccess(c)
+    const {rows}=await db.query(`WITH visible AS (
+      SELECT r.id,r.session_name,r.ended_at,r.started_at,p.full_name AS host_name
+      FROM live_rooms r JOIN auth_accounts a ON a.id=r.host_id
+      JOIN staff_profiles p ON p.member_id=a.member_id WHERE r.started_at IS NOT NULL
+      AND (r.listed OR r.host_id=$1 OR EXISTS(SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1)
+        OR EXISTS(SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1))
+    ) SELECT (SELECT count(*)::int FROM visible) AS total,
+    COALESCE((SELECT json_agg(history ORDER BY history.started_at DESC,history.id) FROM (
+      SELECT v.id,v.session_name,v.started_at,v.host_name,
+        (SELECT count(*)::int FROM live_session_visits a WHERE a.room=v.id) AS participants
+      FROM visible v WHERE v.ended_at IS NOT NULL ORDER BY v.started_at DESC,v.id LIMIT 30
+    ) history),'[]'::json) AS recent`,[actor])
+    return c.json(rows[0])
   })
 
   api.post(lobby + '/sessions', async c => {
@@ -194,11 +221,14 @@ export function registerLiveRoom(api: Hono) {
     const room = z.string().uuid().safeParse(c.req.param('session'))
     const input = z.object({code:codeInput.optional()}).safeParse(await c.req.json().catch(() => null))
     if (!room.success || !input.success) throw new HttpError(400,'Invalid session or code')
-    const result = await db.query(`INSERT INTO live_attendance(room,account)
-      SELECT id,$2 FROM live_rooms r WHERE id=$1 AND (listed OR host_id=$2 OR join_code=$3 OR EXISTS(
-        SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$2))
+    const result = await db.query(`WITH admitted AS (
+      INSERT INTO live_attendance(room,account) SELECT id,$2 FROM live_rooms r WHERE id=$1 AND (listed OR host_id=$2 OR join_code=$3 OR EXISTS(
+        SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$2) OR EXISTS(
+        SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$2))
         AND started_at IS NOT NULL AND ended_at IS NULL
-      ON CONFLICT(room,account) DO UPDATE SET seen=now() RETURNING room`,
+      ON CONFLICT(room,account) DO UPDATE SET seen=now() RETURNING room,account
+      ), recorded AS (INSERT INTO live_session_visits SELECT room,account FROM admitted ON CONFLICT DO NOTHING)
+      SELECT room FROM admitted`,
       [room.data,actor,input.data.code ?? null])
     if (!result.rowCount) throw new HttpError(404,'Session unavailable. Ask the host for a valid code.')
     return c.json({ok:true})

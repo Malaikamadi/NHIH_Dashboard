@@ -92,6 +92,18 @@ export function registerPersonalFiles(api: Hono) {
     return c.json(result.rows[0], 201)
   })
 
+  api.get('/connect/shared-files/:peer',async c => {
+    const owner=await actorId(c)
+    const peer=input(id,c.req.param('peer'))
+    const {rows}=await getPostgresPool().query(`SELECT f.id,f.name
+      FROM personal_file_shares s JOIN personal_files f ON f.id=s.file_id
+      JOIN auth_accounts a ON a.id=f.owner_id JOIN staff_profiles p ON p.member_id=a.member_id
+      WHERE f.deleted_at IS NULL AND a.enabled AND p.active
+      AND ((f.owner_id=$1 AND s.recipient_id=$2) OR (f.owner_id=$2 AND s.recipient_id=$1))
+      ORDER BY f.uploaded_at DESC LIMIT 40`,[owner,peer])
+    return c.json(rows)
+  })
+
   api.get(prefix + '/staff', async c => {
     const actor = await actorId(c)
     const result = await getPostgresPool().query(`SELECT a.id,p.full_name,p.department FROM auth_accounts a

@@ -1,3 +1,4 @@
+import { staffIcon } from './staff-home-ui'
 import { liveRoomAudioScript } from './live-room-audio-ui'
 
 export const liveRoomMarkup = `
@@ -46,8 +47,11 @@ export const liveRoomMarkup = `
 @media(max-width:820px){.live-layout{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="liveRoom" aria-labelledby="liveHeading">
-<div class="live-header"><h3 id="liveHeading">Live Working Room</h3></div>
+<div class="connect-feature-hero"><span class="feature-icon">${staffIcon('live')}</span><div><h3 id="liveHeading">Live Sessions</h3><p>Create, join and collaborate with your team.</p></div><dl><div><dd id="liveActiveCount">—</dd><dt>Active now</dt></div><div><dd id="liveParticipantCount">—</dd><dt>Participants</dt></div><div><dd id="liveTotalCount">—</dd><dt>Total sessions</dt></div></dl></div>
 <div id="liveLobby">
+  <div class="live-lobby-column"><section class="live-lobby-card">
+  <h4>Start or join a session</h4>
+  <div class="feature-tabs" aria-label="Session method"><button type="button" id="liveCreateTab" aria-pressed="true">Create session</button><button type="button" id="liveCodeTab" aria-pressed="false">Join with code</button></div>
   <div class="live-lobby-forms">
     <form id="liveCreateForm">
       <h4>Create a session</h4>
@@ -56,14 +60,24 @@ export const liveRoomMarkup = `
       <label for="liveSchedule">Schedule for later (optional, local time)</label><input id="liveSchedule" type="datetime-local">
       <button id="liveCreateSubmit">Start session</button>
     </form>
-    <form id="liveCodeForm">
+    <form id="liveCodeForm" hidden>
       <h4>Join with a code</h4>
       <label for="liveCodeInput">Session code</label><input id="liveCodeInput" required maxlength="12" minlength="12" autocomplete="off" spellcheck="false">
       <button>Join session</button>
     </form>
   </div>
-  <div class="live-header"><h4>Available sessions</h4><button type="button" id="liveRefreshList">Refresh sessions</button></div>
-  <div id="liveSessions"></div>
+  </section>
+  <section class="live-lobby-card live-current-card"><h4>My active session</h4><div id="liveMySession"></div></section>
+  </div>
+  <div class="live-lobby-column"><section class="live-lobby-card">
+    <div class="live-header"><h4>Available sessions</h4><button type="button" id="liveRefreshList">Refresh</button></div>
+    <div id="liveSessions"></div>
+  </section>
+  <section class="live-lobby-card">
+    <div class="live-header"><h4>Recent sessions</h4><button type="button" id="liveHistoryToggle" hidden>View all</button></div>
+    <div class="live-history-scroll"><table><thead><tr><th>Session name</th><th>Host</th><th>Date &amp; time</th><th>Participants</th></tr></thead><tbody id="liveHistory"></tbody></table></div>
+    <p id="liveHistoryEmpty">No recent sessions.</p>
+  </section></div>
 </div>
 <p id="liveStatus" role="status"></p>
 <div id="liveInside" hidden>
@@ -250,43 +264,83 @@ async function joinLive(session, code) {
   finally { joiningSession = false; }
 }
 
-async function loadLiveSessions() {
-  const generation = ++lobbyLoad;
-  if (liveGroup || liveEl('liveSessionsPanel').hidden) return;
-  const list = liveEl('liveSessions');
-  try {
-    const sessions = await request(lobbyPath('sessions'));
-    if (generation !== lobbyLoad || liveGroup) return;
-    list.replaceChildren();
-    if (!sessions.length) list.append(paragraph('No live or scheduled sessions available.'));
-    for (const session of sessions) {
-      const row = document.createElement('div');
-      row.className = 'live-session-row';
-      const meta = document.createElement('div');
-      const name = document.createElement('strong');
-      name.textContent = session.session_name;
-      const timing = session.started_at ? 'Live' : 'Scheduled for ' +
-        new Date(session.scheduled_for).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'});
-      meta.append(name,paragraph(timing + (session.invited ? ' · You’re invited' : '') + ' · Hosted by ' + session.host_name + (session.code ? ' · Code: ' + session.code : '')));
-      row.append(meta);
-      if (session.started_at || session.host) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = session.started_at ? 'Join' : 'Go live';
-        button.setAttribute('aria-label',button.textContent + ' ' + session.session_name);
-        button.onclick = async () => {
-          button.disabled = true;
-          try {
-            if (!session.started_at) await request(livePath(session.id,'start'),{});
-            await joinLive(session.id);
-          } catch (error) { liveStatus(error.message); }
-          finally { button.disabled = false; }
-        };
-        row.append(button);
-      }
-      list.append(row);
+const liveCalendar = new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Freetown'});
+let liveHistory=[], showFullHistory=false, liveLobbySignature='';
+function renderLiveHistory(){
+  const rows=showFullHistory?liveHistory:liveHistory.slice(0,3);
+  liveEl('liveHistory').replaceChildren(...rows.map(item=>{
+    const row=document.createElement('tr');
+    for(const value of [item.session_name,item.host_name,liveCalendar.format(new Date(item.started_at)),item.participants]){
+      const cell=document.createElement('td');cell.textContent=value;row.append(cell);
     }
-  } catch (error) { if (generation === lobbyLoad) liveStatus(error.message); }
+    return row;
+  }));
+  liveEl('liveHistoryEmpty').hidden=rows.length>0;
+  liveEl('liveHistoryToggle').hidden=liveHistory.length<=3;
+  liveEl('liveHistoryToggle').textContent=showFullHistory?'Show fewer':'View all';
+}
+liveEl('liveHistoryToggle').onclick=()=>{showFullHistory=!showFullHistory;renderLiveHistory();};
+function liveLobbyRow(session, own=false) {
+  const row=document.createElement('div');
+  row.className='live-session-row';
+  const meta=document.createElement('div');
+  const title=document.createElement('strong');
+  title.textContent=session.session_name;
+  const badge=document.createElement('span');
+  badge.className='live-session-badge';
+  badge.textContent=session.started_at?'Live':'Scheduled';
+  const timing=session.started_at?'Started '+liveCalendar.format(new Date(session.started_at)):
+    liveCalendar.format(new Date(session.scheduled_for));
+  meta.append(title,badge,paragraph('Hosted by '+session.host_name+(session.invited?' · You’re invited':'')+
+    (session.code?' · Code: '+session.code:'')),paragraph((session.started_at?
+    session.participants+' '+(session.participants===1?'participant':'participants')+' · ':'')+timing));
+  row.append(meta);
+  if(session.started_at||session.host){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=session.started_at?(own?'Open session':'Join'):'Go live';
+    button.setAttribute('aria-label',button.textContent+' '+session.session_name);
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{
+        if(!session.started_at) await request(livePath(session.id,'start'),{});
+        await joinLive(session.id);
+      }catch(error){liveStatus(error.message);}
+      finally{button.disabled=false;}
+    };
+    row.append(button);
+  }
+  return row;
+}
+async function loadLiveSessions() {
+  const generation=++lobbyLoad;
+  if(liveGroup||liveEl('liveSessionsPanel').hidden)return;
+  try {
+    const [sessions,history]=await Promise.all([request(lobbyPath('sessions')),request(lobbyPath('history'))]);
+    if(generation!==lobbyLoad||liveGroup||liveEl('liveSessionsPanel').hidden)return;
+    const signature=JSON.stringify([sessions,history]);
+    if(signature===liveLobbySignature)return;
+    liveLobbySignature=signature;
+    const active=sessions.filter(session=>session.started_at);
+    liveEl('liveActiveCount').textContent=active.length;
+    liveEl('liveParticipantCount').textContent=active.reduce((sum,session)=>sum+session.participants,0);
+    liveEl('liveTotalCount').textContent=history.total;
+    const list=liveEl('liveSessions');
+    list.replaceChildren(...sessions.map(session=>liveLobbyRow(session)));
+    if(!sessions.length)list.append(paragraph('No live or scheduled sessions available.'));
+    const mine=active.find(session=>session.host||session.joined);
+    liveEl('liveMySession').replaceChildren(mine?liveLobbyRow(mine,true):paragraph('No active session.'));
+    liveHistory=history.recent;
+    renderLiveHistory();
+  } catch(error){if(generation===lobbyLoad)liveStatus(error.message);}
+}
+for(const [button,create] of [['liveCreateTab',true],['liveCodeTab',false]]){
+  liveEl(button).onclick=()=>{
+    liveEl('liveCreateForm').hidden=!create;
+    liveEl('liveCodeForm').hidden=create;
+    liveEl('liveCreateTab').setAttribute('aria-pressed',String(create));
+    liveEl('liveCodeTab').setAttribute('aria-pressed',String(!create));
+  };
 }
 liveEl('liveRefreshList').onclick = loadLiveSessions;
 liveEl('liveSchedule').onchange = event => {
