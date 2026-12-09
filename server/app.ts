@@ -77,7 +77,7 @@ function isVisitorSummaryPath(path: string): boolean {
 api.use('*', async (c, next) => {
   const path = c.req.path
   if (c.req.method === 'OPTIONS') return next()
-  if (/^(?:\/api)?\/(?:account|connect|staff)\//.test(path)) {
+  if (/^(?:\/api)?\/(?:account|connect)\//.test(path) || /^(?:\/api)?\/staff\/workspace$/.test(path)) {
     if (process.env.NHIH_ACCOUNTS_PREVIEW !== '1') throw new HttpError(404, 'Not available')
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       const origin = c.req.header('origin')
@@ -164,9 +164,21 @@ api.post('/operator/unlock', async (c) => {
 api.get('/power/status',async c=>c.json(await power.powerStatus()))
 api.get('/power/history',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await power.powerHistory())})
 api.post('/power/status',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');const body=await readBody(c,z.object({source:z.enum(['grid','generator']),reason:z.string().trim().max(500).default('')}));return c.json(await power.changePower(body.source,body.reason))})
+function refreshStaffRoster() {
+  void push().catch(error => console.error('Could not refresh staff roster',error))
+}
+api.get('/staff/:id/avatar',async c=>{
+  assertVisitorOperatorAccess(c.req.header('x-operator-code')??'')
+  return staff.staffAvatar(c.req.param('id'))
+})
 api.get('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.listStaff())})
 api.post('/staff',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(null,await readBody(c,staff.profile)),201)})
-api.patch('/staff/:id',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.saveStaff(c.req.param('id'),await readBody(c,staff.profile)))})
+api.patch('/staff/:id',async c=>{
+  assertVisitorOperatorAccess(c.req.header('x-operator-code')??'')
+  const saved=await staff.saveStaff(c.req.param('id'),await readBody(c,staff.profile))
+  refreshStaffRoster()
+  return c.json(saved)
+})
 api.post('/staff/:id/presence',async c=>{assertVisitorOperatorAccess(c.req.header('x-operator-code')??'');return c.json(await staff.recordPresence(c.req.param('id'),await readBody(c,staff.presence)))})
 
 const memberInput = z.object({
@@ -568,7 +580,7 @@ api.post('/account/logout',async c=>{
   return c.json({ok:true})
 })
 registerStaffAnnouncements(api)
-registerStaffAccountProfile(api)
+registerStaffAccountProfile(api, refreshStaffRoster)
 api.get('/connect/overview',async c=>c.json(await chat.overview(getCookie(c,'nhih_session')??'')))
 api.get('/connect/directory',async c=>c.json(await chat.directory(getCookie(c,'nhih_session')??'')))
 api.get('/connect/messages/:peer',async c=>c.json(await chat.history(getCookie(c,'nhih_session')??'',c.req.param('peer'),c.req.query('before'))))

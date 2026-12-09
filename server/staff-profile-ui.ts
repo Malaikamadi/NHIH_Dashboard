@@ -107,11 +107,12 @@ function showProfilePicture(url, custom) {
   prefEl('profilePictureLabel').textContent=custom?'Custom profile picture':'Default NHIH avatar';
 }
 function renderSavedStaffProfile(data) {
+  if(savedStaffProfile && JSON.stringify(savedStaffProfile)===JSON.stringify(data)) return;
   savedStaffProfile=data;
   for(const field of profileFields) field.value=data[field.name]||'';
   prefEl('profileUsername').textContent=data.username;
   prefEl('personalGroups').textContent=data.groups.join(', ')||'No group assigned';
-  savedPictureUrl=data.hasAvatar?'/api/account/profile/avatar?v='+Date.now():'';
+  savedPictureUrl=data.hasAvatar?'/api/account/profile/avatar?v='+encodeURIComponent(data.updatedAt||''):'';
   showProfilePicture(savedPictureUrl,data.hasAvatar);
   for(const id of ['name','mobileStaffName']) prefEl(id).textContent=data.fullName;
   for(const id of ['role','mobileStaffRole']) prefEl(id).textContent=data.designation;
@@ -119,11 +120,18 @@ function renderSavedStaffProfile(data) {
   const header=prefEl('staffHeaderImage');
   header.hidden=!savedPictureUrl;
   if(savedPictureUrl) header.src=savedPictureUrl; else header.removeAttribute('src');
+  prefEl('workspaceWelcome').textContent='Welcome back, '+data.fullName;
   current.full_name=data.fullName;
   current.job_title=data.designation;
+  current.groups=data.groups;
+  prefEl('workspaceGroups').replaceChildren(...(data.groups.length?data.groups:['No group assigned']).map(group=>{
+    const chip=document.createElement('span');
+    chip.textContent=group;
+    return chip;
+  }));
 }
 async function loadStaffProfile() {
-  if (profileLoading || profileEditing) return;
+  if (!current || document.hidden || profileLoading || profileEditing) return;
   profileLoading=true;
   try {
     renderSavedStaffProfile(await request('profile'));
@@ -131,6 +139,8 @@ async function loadStaffProfile() {
   } catch(error) {profileStatus.textContent=error.message;}
   finally {profileLoading=false;}
 }
+setInterval(loadStaffProfile,30000);
+document.addEventListener('visibilitychange',loadStaffProfile);
 function setProfileEditing(editing) {
   profileEditing=editing;
   for(const field of profileFields) field.readOnly=!editing;

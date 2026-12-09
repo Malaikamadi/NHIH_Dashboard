@@ -1,7 +1,7 @@
 export const personalFilesMarkup = `
 <section id="personalFiles" aria-labelledby="filesHeading">
   <div class="files-toolbar">
-    <h3 id="filesHeading">File library</h3>
+    <h3 id="filesHeading">Files</h3>
     <div class="files-controls" id="fileCreateActions">
       <button type="button" class="files-secondary" id="newFolder">New folder</button>
       <button type="button" id="chooseFiles">Upload files</button>
@@ -74,15 +74,6 @@ async function loadPersonalFiles() {
     if (attempt !== filesLoadId) return;
     fileData = data;
     renderPersonalFiles();
-    const recent = fileEl('recentFiles');
-    if (!recent) return;
-    const files = [...data.files.filter(file => !file.deleted_at),...data.shared]
-      .sort((a,b) => new Date(b.uploaded_at) - new Date(a.uploaded_at)).slice(0,4);
-    recent.replaceChildren(...files.map(file => fileButton(file.name, () => {
-      document.querySelector('[data-panel=filesPanel]').click();
-      void openFilePreview(file);
-    })));
-    if (!files.length) recent.append(paragraph('Your recent documents appear here.'));
   } catch (error) {
     if (attempt === filesLoadId) fileMessage(error.message);
   }
@@ -140,7 +131,15 @@ function renderPersonalFiles() {
     row.append(info, actions);
     list.append(row);
   }
-  if (!list.childElementCount) list.append(paragraph(search ? 'No matching files.' : 'No files here yet.'));
+  if (!list.childElementCount) {
+    const empty=document.createElement('div');
+    empty.className='workspace-files-empty';
+    const heading=document.createElement('strong');
+    heading.textContent=search?'No matching files.':fileView==='mine'?'No files yet.':fileView==='shared'?'No files shared with you yet.':'Trash is empty.';
+    empty.append(heading);
+    if (!search && fileView==='mine') empty.append(paragraph('Upload files or create a new folder to get started.'));
+    list.append(empty);
+  }
 }
 
 for (const button of document.querySelectorAll('[data-file-view]')) {
