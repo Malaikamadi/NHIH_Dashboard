@@ -15,7 +15,13 @@ export const messagesMarkup = `
         <div class="chat-panel-heading"><div class="chat-person"><span class="chat-avatar" id="chatAvatar" aria-hidden="true"></span><div><h3 id="chatName">Select a colleague</h3><span id="chatRole"></span></div></div>
           <button type="button" id="chatDetailsToggle" aria-controls="chatDetails" aria-expanded="false" disabled>Details</button>
         </div>
+        <div id="messageSelection" class="message-selection" hidden>
+          <strong id="messageSelectedCount"></strong><button type="button" id="copySelectedMessages">Copy</button>
+          <button type="button" id="forwardSelectedMessages">Forward</button><button type="button" id="deleteSelectedMessages">Delete for me</button>
+          <button type="button" id="cancelMessageSelection">Cancel</button>
+        </div>
         <div id="conversation" aria-live="polite"></div>
+        <div class="reply-preview" id="messageReplyPreview" hidden><span id="messageReplyText"></span><button type="button" id="cancelMessageReply">Cancel reply</button></div>
         <div id="emojirow" class="emojirow" hidden></div>
         <form class="composer" id="staffMessageForm">
           <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2" required></textarea>
@@ -31,6 +37,10 @@ export const messagesMarkup = `
       </aside>
     </div>
   </section>
+  <dialog id="forwardMessageDialog" aria-labelledby="forwardMessageTitle"><form id="forwardMessageForm">
+    <h3 id="forwardMessageTitle">Forward messages</h3><label for="forwardRecipient">Send to</label><select id="forwardRecipient" required></select>
+    <p id="forwardMessageStatus" role="status"></p><div class="files-controls"><button type="button" id="cancelForwardMessage">Cancel</button><button>Forward</button></div>
+  </form></dialog>
 </article>
 `
 
@@ -38,6 +48,7 @@ export const messagesScript = String.raw`
 const chatEl=id=>document.getElementById(id);
 const chatStatus=chatEl('chatStatus');
 let peopleList=[], selectedPeer='', chatFilter='all', chatPolling=false, chatSelection=0;
+let currentMessages=[], replyMessage, selectingMessages=false, selectedMessages=new Set(), forwardIds=[];
 let chatSignature='', renderedPeopleSignature='';
 const chatDrafts=new Map();
 const chatTime=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Freetown'});
@@ -113,12 +124,119 @@ chatEl('newStaffMessage').onclick=()=>{
 };
 chatEl('searchPeople').oninput=renderPeople;
 
+function chatActionButton(label,action) {
+  const button=document.createElement('button');
+  button.type='button';button.textContent=label;button.onclick=action;return button;
+}
+function setMessageReply(message){
+  replyMessage=message;
+  chatEl('messageReplyPreview').hidden=!message;
+  chatEl('messageReplyText').textContent=message?'Replying to: '+message.body.slice(0,160):'';
+  if(message)chatEl('message').focus();
+}
+chatEl('cancelMessageReply').onclick=()=>setMessageReply(undefined);
+function showSelection(){
+  chatEl('messageSelection').hidden=!selectingMessages;
+  chatEl('messageSelectedCount').textContent=selectedMessages.size+' selected';
+  for(const id of ['copySelectedMessages','forwardSelectedMessages','deleteSelectedMessages'])chatEl(id).disabled=!selectedMessages.size;
+  for(const row of chatEl('conversation').querySelectorAll('[data-message-id]')){
+    const check=row.querySelector('input[type=checkbox]');
+    const chosen=selectedMessages.has(row.dataset.messageId);
+    check.hidden=!selectingMessages;
+    check.checked=chosen;
+    row.classList.toggle('message-selected',chosen);
+  }
+}
+function clearSelection(){
+  selectingMessages=false;
+  selectedMessages.clear();
+  showSelection();
+}
+chatEl('cancelMessageSelection').onclick=clearSelection;
+chatEl('copySelectedMessages').onclick=async()=>{
+  const copy=currentMessages.slice().reverse().filter(item=>selectedMessages.has(item.id)).map(item=>item.body).join('\n\n');
+  try{await navigator.clipboard.writeText(copy);chatStatus.textContent='Messages copied.';clearSelection();}
+  catch{chatStatus.textContent='Clipboard access is unavailable in this browser.';}
+};
+chatEl('deleteSelectedMessages').onclick=async()=>{
+  const ids=[...selectedMessages];
+  if(!ids.length||!window.confirm('Delete '+ids.length+' selected message(s) from your view?'))return;
+  try{
+    await chatRequest('message-actions/delete',{ids});
+    if(replyMessage&&ids.includes(replyMessage.id))setMessageReply(undefined);
+    clearSelection();
+    await Promise.all([loadConversation(),refreshChatDirectory(),refreshMessageSummary()]);
+  }catch(error){chatStatus.textContent=error.message;}
+};
+function openForward(ids){
+  if(!ids.length)return;
+  forwardIds=ids;
+  setOptions(chatEl('forwardRecipient'),[['','Choose a colleague'],...peopleList.map(person=>[person.id,person.full_name])]);
+  chatEl('forwardMessageStatus').textContent='';
+  chatEl('forwardMessageDialog').showModal();
+}
+chatEl('forwardSelectedMessages').onclick=()=>openForward([...selectedMessages]);
+chatEl('cancelForwardMessage').onclick=()=>chatEl('forwardMessageDialog').close();
+chatEl('forwardMessageForm').onsubmit=async event=>{
+  event.preventDefault();
+  event.submitter.disabled=true;
+  chatEl('cancelForwardMessage').disabled=true;
+  try{
+    await chatRequest('message-actions/forward',{peer:chatEl('forwardRecipient').value,ids:forwardIds});
+    chatEl('forwardMessageDialog').close();
+    clearSelection();
+    chatStatus.textContent='Messages forwarded.';
+    await Promise.all([loadConversation(),refreshChatDirectory()]);
+  }catch(error){chatEl('forwardMessageStatus').textContent=error.message;}
+  finally{event.submitter.disabled=false;chatEl('cancelForwardMessage').disabled=false;}
+};
+function messageActions(message){
+  const menu=document.createElement('details');
+  menu.className='message-actions';
+  const trigger=document.createElement('summary');
+  trigger.textContent='⋯';
+  trigger.setAttribute('aria-label','Message actions');
+  const actions=document.createElement('div');
+  actions.className='message-action-menu';
+  const reactionRow=document.createElement('div');
+  reactionRow.className='message-reaction-picker';
+  reactionRow.hidden=true;
+  actions.append(
+    chatActionButton('Reply',()=>{menu.open=false;setMessageReply(message);}),
+    chatActionButton('React',()=>{reactionRow.hidden=!reactionRow.hidden;}),
+    chatActionButton('Forward',()=>{menu.open=false;openForward([message.id]);}),
+    chatActionButton('Select',()=>{menu.open=false;selectingMessages=true;selectedMessages.add(message.id);showSelection();})
+  );
+  const reactions=message.reactions||[];
+  for(const emoji of ['👍','❤️','😂','😮','😢','🙏']){
+    const button=chatActionButton(emoji,async()=>{
+      menu.open=false;
+      try{
+        const own=reactions.find(r=>r.account===current.id);
+        await chatRequest('message-actions/react',{id:message.id,emoji:own?.emoji===emoji?null:emoji});
+        await loadConversation();
+      }catch(error){chatStatus.textContent=error.message;}
+    });
+    button.setAttribute('aria-pressed',String(reactions.some(r=>r.account===current.id&&r.emoji===emoji)));
+    reactionRow.append(button);
+  }
+  actions.append(reactionRow);
+  menu.append(trigger,actions);
+  return menu;
+}
+document.addEventListener('click',event=>{
+  for(const menu of document.querySelectorAll('.message-actions[open]')){
+    if(!menu.contains(event.target))menu.open=false;
+  }
+});
+
 async function loadConversation() {
   const peer=selectedPeer;
   if(!peer)return;
   const rows=await chatRequest('messages/'+peer);
   if(peer!==selectedPeer||chatEl('chat').hidden)return;
   const box=chatEl('conversation');
+  currentMessages=rows;
   const signature=JSON.stringify(rows);
   if(signature!==chatSignature){
     const wasNearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;
@@ -133,13 +251,44 @@ async function loadConversation() {
         const divider=paragraph(day);divider.className='chat-day';box.append(divider);previousDay=day;
       }
       const mine=message.sender_id===current.id;
-      const bubble=document.createElement('p');
+      const row=document.createElement('div');
+      row.className='message-row'+(mine?' outgoing':'');
+      row.dataset.messageId=message.id;
+      const check=document.createElement('input');
+      check.type='checkbox';
+      check.setAttribute('aria-label','Select message: '+message.body.slice(0,50));
+      check.onchange=()=>{
+        if(check.checked)selectedMessages.add(message.id);else selectedMessages.delete(message.id);
+        showSelection();
+      };
+      const bubble=document.createElement('div');
       bubble.className='bubble'+(mine?' mine':'');
-      bubble.textContent=message.body;
+      if(message.forwarded){
+        const marker=paragraph('Forwarded');
+        marker.className='message-forwarded';
+        bubble.append(marker);
+      }
+      if(message.reply_excerpt){
+        const quote=document.createElement('blockquote');
+        quote.textContent=message.reply_excerpt;
+        bubble.append(quote);
+      }
+      bubble.append(document.createTextNode(message.body));
       const stamp=document.createElement('small');
       stamp.textContent=chatTime.format(new Date(message.created_at))+(mine?(message.read_at?' · Read':' · Sent'):'');
-      bubble.append(stamp);box.append(bubble);
+      bubble.append(stamp);
+      if(message.reactions?.length){
+        const reactions=document.createElement('span');
+        reactions.className='message-reactions';
+        const counts=new Map();
+        for(const reaction of message.reactions)counts.set(reaction.emoji,(counts.get(reaction.emoji)||0)+1);
+        reactions.textContent=[...counts].map(([emoji,count])=>emoji+(count>1?' '+count:'')).join(' ');
+        bubble.append(reactions);
+      }
+      row.append(check,bubble,messageActions(message));
+      box.append(row);
     }
+    showSelection();
     box.dataset.latest=String(rows[0]?.id??'');
     if(wasNearBottom||!last)box.scrollTop=box.scrollHeight;
   }
@@ -175,6 +324,8 @@ chatEl('chatDetailsToggle').onclick=()=>toggleChatDetails(chatEl('chatDetails').
 chatEl('closeChatDetails').onclick=()=>toggleChatDetails(false);
 async function selectConversation(person){
   if(selectedPeer!==person.id){
+    clearSelection();
+    setMessageReply(undefined);
     if(selectedPeer)chatDrafts.set(selectedPeer,chatEl('message').value);
     chatEl('message').value=chatDrafts.get(person.id)||'';
   }
@@ -218,7 +369,8 @@ chatEl('staffMessageForm').onsubmit=async event=>{
   if(!peer||!body)return;
   event.submitter.disabled=true;
   try{
-    await chatRequest('messages/'+peer,{body});
+    await chatRequest('messages/'+peer,{body,replyTo:replyMessage?.id});
+    if(selectedPeer===peer)setMessageReply(undefined);
     if(selectedPeer===peer&&input.value.trim()===body)input.value='';
     if(chatDrafts.get(peer)?.trim()===body)chatDrafts.delete(peer);
     await Promise.all([refreshChatDirectory(),loadConversation()]);

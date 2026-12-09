@@ -1,6 +1,19 @@
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { getPostgresPool, postgresActive } from './postgres'
 import { HttpError } from './errors'
 import { sessionTokenHash } from './auth-crypto'
+
+let messageSchema: Promise<void> | undefined
+function ensureMessageActions() {
+  const db=getPostgresPool()
+  messageSchema ??= (async()=>{
+    const {rows}=await db.query("SELECT to_regclass('direct_message_reactions') IS NOT NULL AS ready")
+    if(!rows[0].ready)await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-message-actions'));" +
+      await readFile(resolve('db/direct-message-actions.sql'),'utf8'))
+  })().catch(error=>{messageSchema=undefined;throw error})
+  return messageSchema
+}
 
 export async function requireAccount(token: string): Promise<string> {
   if (!postgresActive()) throw new HttpError(503, 'Messaging unavailable')
@@ -11,6 +24,7 @@ export async function requireAccount(token: string): Promise<string> {
      WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
      AND a.enabled AND p.active`, [sessionTokenHash(token)])
   if (!result.rows[0]) throw new HttpError(401, 'Login required')
+  await ensureMessageActions()
   return result.rows[0].id
 }
 function peerId(id: string) {
@@ -21,12 +35,12 @@ export async function directory(token: string) {
   const self = await requireAccount(token)
   return (await getPostgresPool().query(
     `SELECT a.id,p.full_name,p.job_title,
-       (SELECT count(*)::int FROM direct_messages m WHERE m.sender_id=a.id AND m.recipient_id=$1 AND m.read_at IS NULL) AS unread
+       (SELECT count(*)::int FROM direct_messages m WHERE m.sender_id=a.id AND m.recipient_id=$1 AND m.read_at IS NULL AND NOT m.deleted_by_recipient) AS unread
      , latest.excerpt,latest.created_at AS last_message_at
      FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
      LEFT JOIN LATERAL (
        SELECT left(m.body,100) AS excerpt,m.created_at FROM direct_messages m
-       WHERE (m.sender_id=$1 AND m.recipient_id=a.id) OR (m.sender_id=a.id AND m.recipient_id=$1)
+       WHERE (m.sender_id=$1 AND m.recipient_id=a.id AND NOT m.deleted_by_sender) OR (m.sender_id=a.id AND m.recipient_id=$1 AND NOT m.deleted_by_recipient)
        ORDER BY m.id DESC LIMIT 1
      ) latest ON true
      WHERE a.enabled AND p.active AND a.id<>$1 ORDER BY p.full_name,a.id`, [self])).rows
@@ -35,11 +49,11 @@ export async function overview(token: string) {
   const self = await requireAccount(token)
   const result = await getPostgresPool().query(`
     WITH unread AS (
-      SELECT count(*)::int AS count FROM direct_messages WHERE recipient_id=$1 AND read_at IS NULL
+      SELECT count(*)::int AS count FROM direct_messages WHERE recipient_id=$1 AND read_at IS NULL AND NOT deleted_by_recipient
     ), recent AS (
-      SELECT id, recipient_id AS peer, body, created_at FROM direct_messages WHERE sender_id=$1
+      SELECT id, recipient_id AS peer, body, created_at FROM direct_messages WHERE sender_id=$1 AND NOT deleted_by_sender
       UNION ALL
-      SELECT id, sender_id AS peer, body, created_at FROM direct_messages WHERE recipient_id=$1
+      SELECT id, sender_id AS peer, body, created_at FROM direct_messages WHERE recipient_id=$1 AND NOT deleted_by_recipient
     ), latest AS (
       SELECT DISTINCT ON (peer) id,peer,body,created_at FROM recent ORDER BY peer,id DESC
     )
@@ -56,22 +70,32 @@ export async function history(token: string, peer: string, before?: string) {
   peer = peerId(peer)
   if (before !== undefined && !/^[1-9][0-9]{0,17}$/.test(before)) throw new HttpError(400,'Invalid cursor')
   return (await getPostgresPool().query(
-    `SELECT id::text,sender_id,recipient_id,body,created_at,read_at FROM direct_messages
-     WHERE ((sender_id=$1 AND recipient_id=$2) OR (sender_id=$2 AND recipient_id=$1))
-     AND ($3::bigint IS NULL OR id<$3::bigint) ORDER BY direct_messages.id DESC LIMIT 50`,
+    `SELECT m.id::text,m.sender_id,m.recipient_id,m.body,m.created_at,m.read_at,m.forwarded,
+     CASE WHEN (q.sender_id=$1 AND NOT q.deleted_by_sender) OR (q.recipient_id=$1 AND NOT q.deleted_by_recipient)
+       THEN left(q.body,200) END AS reply_excerpt,
+     COALESCE((SELECT json_agg(json_build_object('account',r.account_id,'emoji',r.emoji) ORDER BY r.account_id)
+       FROM direct_message_reactions r WHERE r.message_id=m.id),'[]'::json) AS reactions
+     FROM direct_messages m LEFT JOIN direct_messages q ON q.id=m.reply_to
+     WHERE ((m.sender_id=$1 AND m.recipient_id=$2 AND NOT m.deleted_by_sender)
+         OR (m.sender_id=$2 AND m.recipient_id=$1 AND NOT m.deleted_by_recipient))
+     AND ($3::bigint IS NULL OR m.id<$3::bigint) ORDER BY m.id DESC LIMIT 50`,
     [self,peer,before??null])).rows
 }
-export async function send(token: string, peer: string, body: string) {
+export async function send(token: string, peer: string, body: string, replyTo?: string) {
   const self = await requireAccount(token)
   peer = peerId(peer)
   body = body.trim()
   if (peer===self || !body || body.length>4000) throw new HttpError(400,'Invalid message')
   const result = await getPostgresPool().query(
-    `INSERT INTO direct_messages(sender_id,recipient_id,body)
-     SELECT $1,a.id,$3 FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
+    `INSERT INTO direct_messages(sender_id,recipient_id,body,reply_to)
+     SELECT $1,a.id,$3,$4 FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
      WHERE a.id=$2 AND a.enabled AND p.active
-     RETURNING id::text,sender_id,recipient_id,body,created_at,read_at`,[self,peer,body])
-  if (!result.rows[0]) throw new HttpError(404,'Colleague unavailable')
+     AND ($4::bigint IS NULL OR EXISTS(
+       SELECT 1 FROM direct_messages m WHERE m.id=$4 AND
+       ((m.sender_id=$1 AND m.recipient_id=$2 AND NOT m.deleted_by_sender) OR
+        (m.recipient_id=$1 AND m.sender_id=$2 AND NOT m.deleted_by_recipient))))
+     RETURNING id::text,sender_id,recipient_id,body,created_at,read_at`,[self,peer,body,replyTo??null])
+  if (!result.rows[0]) throw new HttpError(404,replyTo?'Colleague or message unavailable':'Colleague unavailable')
   return result.rows[0]
 }
 export async function markRead(token: string, peer: string, through: string) {
@@ -80,4 +104,42 @@ export async function markRead(token: string, peer: string, through: string) {
   if (!/^[1-9][0-9]{0,17}$/.test(through)) throw new HttpError(400,'Invalid message cursor')
   await getPostgresPool().query(
     `UPDATE direct_messages SET read_at=now() WHERE recipient_id=$1 AND sender_id=$2 AND id<=$3::bigint AND read_at IS NULL`,[self,peer,through])
+}
+
+export async function deleteForSelf(token:string,ids:string[]) {
+  const self=await requireAccount(token)
+  await getPostgresPool().query(`UPDATE direct_messages SET
+    deleted_by_sender=deleted_by_sender OR sender_id=$1,
+    deleted_by_recipient=deleted_by_recipient OR recipient_id=$1
+    WHERE id=ANY($2::bigint[]) AND (sender_id=$1 OR recipient_id=$1)`,[self,ids])
+}
+
+export async function forward(token:string,peer:string,ids:string[]) {
+  const self=await requireAccount(token)
+  peer=peerId(peer)
+  if(peer===self)throw new HttpError(400,'Choose a colleague')
+  const unique=[...new Set(ids)]
+  const result=await getPostgresPool().query(`WITH selected AS (
+    SELECT id,body FROM direct_messages WHERE id=ANY($3::bigint[])
+      AND ((sender_id=$1 AND NOT deleted_by_sender) OR (recipient_id=$1 AND NOT deleted_by_recipient))
+  )
+  INSERT INTO direct_messages(sender_id,recipient_id,body,forwarded)
+    SELECT $1,a.id,s.body,true FROM selected s CROSS JOIN auth_accounts a
+    JOIN staff_profiles p ON p.member_id=a.member_id WHERE a.id=$2 AND a.enabled AND p.active
+      AND (SELECT count(*) FROM selected)=$4 ORDER BY s.id RETURNING id`,[self,peer,unique,unique.length])
+  if(result.rowCount!==unique.length)throw new HttpError(404,'One or more messages or the recipient are unavailable')
+}
+
+export async function react(token:string,id:string,emoji:string|null) {
+  const self=await requireAccount(token)
+  const db=getPostgresPool()
+  const eligible=`SELECT id FROM direct_messages WHERE id=$1 AND
+    ((sender_id=$2 AND NOT deleted_by_sender) OR (recipient_id=$2 AND NOT deleted_by_recipient))`
+  if(emoji===null){
+    await db.query(`DELETE FROM direct_message_reactions WHERE account_id=$2 AND message_id IN (${eligible})`,[id,self])
+    return
+  }
+  const result=await db.query(`INSERT INTO direct_message_reactions(message_id,account_id,emoji)
+    SELECT id,$2,$3 FROM (${eligible}) visible ON CONFLICT(message_id,account_id) DO UPDATE SET emoji=excluded.emoji`,[id,self,emoji])
+  if(!result.rowCount)throw new HttpError(404,'Message unavailable')
 }

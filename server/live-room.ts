@@ -40,6 +40,13 @@ function ensureSessions() {
       const sql = await readFile(resolve('db/live-session-visits.sql'),'utf8')
       await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-live-session-visits-schema'));" + sql)
     }
+    const screen = await db.query(`SELECT EXISTS(
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('live_rooms') AND attname='screen_sharing' AND NOT attisdropped
+    ) AS ready`)
+    if (!screen.rows[0].ready) {
+      const sql = await readFile(resolve('db/live-screen-share.sql'),'utf8')
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('nhih-live-screen-share'));" + sql)
+    }
   })().catch(error => { sessionsReady = undefined; throw error })
   return sessionsReady
 }
@@ -266,7 +273,11 @@ export function registerLiveRoom(api: Hono) {
 
   api.post(prefix + '/leave', async c => {
     const { db, room: roomId, actor } = await access(c)
-    await db.query('DELETE FROM live_attendance USING live_rooms r WHERE room=r.id AND r.id=$1 AND r.ended_at IS NULL AND account=$2', [roomId, actor])
+    await db.query(`WITH departed AS (
+      DELETE FROM live_attendance USING live_rooms r
+      WHERE room=r.id AND r.id=$1 AND r.ended_at IS NULL AND account=$2 RETURNING room
+    ) UPDATE live_rooms r SET screen_sharing=false
+      FROM departed d WHERE r.id=d.room AND r.presenter=$2 AND r.screen_sharing`,[roomId, actor])
     return c.json({ ok: true })
   })
 
@@ -278,6 +289,8 @@ export function registerLiveRoom(api: Hono) {
     ) SELECT r.id,r.session_name,r.host_id=$2 AS host,
       CASE WHEN r.host_id=$2 THEN r.join_code END AS code,
       r.document,r.page,r.reviewing,r.presenter,r.presenter=$2 AS controls,
+      r.screen_sharing AND EXISTS(SELECT 1 FROM live_attendance a
+        WHERE a.room=r.id AND a.account=r.presenter AND a.seen>now()-interval '30 seconds') AS screen_sharing,
       (SELECT max(page) FROM live_pages WHERE room=r.id AND document=r.document) AS pages,
       (SELECT name FROM live_pages WHERE room=r.id AND document=r.document AND page=r.page) AS name
     FROM live_rooms r JOIN presence p ON p.room=r.id`, [roomId, actor])
@@ -298,6 +311,18 @@ export function registerLiveRoom(api: Hono) {
     ).map(({ sender, connection, type, sdp }) => ({ sender, connection, type, sdp }))
     return c.json({ ...room, people: people.rows, comments: comments.rows, signals })
 
+  })
+
+  api.post(prefix+'/screen-share',async c=>{
+    const {db,room,actor}=await access(c)
+    const input=z.object({sharing:z.boolean()}).safeParse(await c.req.json().catch(()=>null))
+    if(!input.success)throw new HttpError(400,'Invalid screen sharing status')
+    const changed=await db.query(`UPDATE live_rooms r SET screen_sharing=$3
+      WHERE r.id=$1 AND r.presenter=$2 AND r.ended_at IS NULL AND EXISTS (
+        SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds'
+      )`,[room,actor,input.data.sharing])
+    if(!changed.rowCount)throw new HttpError(403,'Only the presenter can share their screen')
+    return c.json({ok:true})
   })
 
   api.get(prefix + '/audio-config', async c => {
@@ -395,7 +420,7 @@ export function registerLiveRoom(api: Hono) {
 
   api.post(prefix + '/reclaim', async c => {
     const {db,room,actor} = await access(c)
-    const result = await db.query(`UPDATE live_rooms r SET presenter=$2
+    const result = await db.query(`UPDATE live_rooms r SET presenter=$2,screen_sharing=false
       WHERE r.id=$1 AND r.host_id=$2 AND r.ended_at IS NULL AND EXISTS (
         SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds'
       )`,[room,actor])
@@ -407,7 +432,7 @@ export function registerLiveRoom(api: Hono) {
     const { db, room: roomId, actor } = await access(c)
     const input = z.object({ account:z.string().uuid() }).safeParse(await c.req.json().catch(() => null))
     if (!input.success) throw new HttpError(400, 'Choose a participant')
-    const result = await db.query(`UPDATE live_rooms r SET presenter=$3 WHERE r.id=$1 AND r.ended_at IS NULL AND r.presenter=$2
+    const result = await db.query(`UPDATE live_rooms r SET presenter=$3,screen_sharing=false WHERE r.id=$1 AND r.ended_at IS NULL AND r.presenter=$2
       AND EXISTS (SELECT 1 FROM live_attendance a WHERE a.room=r.id AND a.account=$2 AND a.seen>now()-interval '30 seconds')
       AND EXISTS (SELECT 1 FROM live_attendance a
         JOIN auth_accounts u ON u.id=a.account JOIN staff_profiles p ON p.member_id=u.member_id

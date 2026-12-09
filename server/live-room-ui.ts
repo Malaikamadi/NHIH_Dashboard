@@ -97,7 +97,7 @@ export const liveRoomMarkup = `
 <button type="button" id="liveFullscreen" disabled aria-pressed="false">Full screen</button>
 <span id="liveFullscreenControls" hidden><button type="button" id="liveFullscreenPrev">Previous</button> <button type="button" id="liveFullscreenNext">Next</button></span>
 </div></div>
-<div id="liveStage"></div>
+<div id="liveStage"></div><video id="liveScreenVideo" autoplay playsinline muted hidden aria-label="Presenter screen"></video>
 <p id="livePage" aria-live="polite"></p>
 </div>
 <div id="liveControls" hidden>
@@ -121,7 +121,7 @@ export const liveRoomMarkup = `
 <div id="liveReactions"><button type="button" aria-label="Thumbs up">👍</button><button type="button" aria-label="Applause">👏</button><button type="button" aria-label="Question">❓</button></div>
 </aside></div>
 <div class="live-actions">
-<button type="button" id="liveMic" aria-pressed="false" hidden>Turn on microphone</button>
+<button type="button" id="liveShareScreen" aria-pressed="false" hidden>Share screen</button><button type="button" id="liveMic" aria-pressed="false" hidden>Turn on microphone</button>
 <audio id="liveAudio" controls aria-label="Presenter audio" hidden></audio>
 <button type="button" id="liveLeave">Leave session</button>
 </div><p id="liveAudioStatus" role="status"></p>
@@ -151,7 +151,7 @@ async function refreshLive() {
     liveEl('liveControls').hidden = !state.controls;
     liveEl('livePrev').disabled = !state.document || state.page <= 1;
     liveEl('liveNext').disabled = !state.document || state.page >= state.pages;
-    liveEl('liveFullscreen').disabled = !state.document;
+    liveEl('liveFullscreen').disabled = !state.document && !state.screen_sharing && !presentationExpanded();
     liveEl('liveFullscreenPrev').disabled = liveEl('livePrev').disabled;
     liveEl('liveFullscreenNext').disabled = liveEl('liveNext').disabled;
     updateFullscreen();
@@ -224,6 +224,7 @@ async function leaveLive() {
   liveGroup = '';
   liveState = null;
   exitPresentation();
+  stopLiveScreen(false);
   stopLiveAudio();
   clearInterval(liveTimer);
   liveEl('liveInside').hidden = true;
@@ -453,6 +454,7 @@ function updateFullscreen() {
   const expanded = presentationExpanded();
   fullscreenButton.textContent = expanded ? 'Exit full screen' : 'Full screen';
   fullscreenButton.setAttribute('aria-pressed', String(expanded));
+  fullscreenButton.disabled = !expanded && !liveState?.document && !liveState?.screen_sharing;
   liveEl('liveFullscreenControls').hidden = !expanded || !liveState?.controls;
 }
 function exitPresentation() {
