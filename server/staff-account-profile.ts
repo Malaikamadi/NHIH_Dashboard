@@ -13,7 +13,7 @@ const maxAvatarBytes = 512 * 1024
 const prefix = '/account/profile'
 let schemaReady: Promise<void> | undefined
 
-async function profileDb() {
+export async function profileDb() {
   const db = getPostgresPool()
   schemaReady ??= (async () => {
     const result = await db.query("SELECT to_regclass('staff_account_details') IS NOT NULL AS ready")
@@ -35,15 +35,16 @@ const profileInput = z.object({
   photo:z.enum(['keep','remove','replace']),
 })
 
-export function registerStaffAccountProfile(api: Hono) {
+export function registerStaffAccountProfile(api: Hono, onStaffChanged?: () => void) {
   api.get(prefix,async c => {
     const actor = await identity(getCookie(c,'nhih_session') ?? '')
     const db = await profileDb()
     const {rows:[profile]} = await db.query(`SELECT p.full_name AS "fullName",p.job_title AS designation,p.phone,
-      COALESCE(d.email,(SELECT i.email FROM auth_invitations i WHERE i.member_id=p.member_id
+      COALESCE(d.email,NULLIF(n.email,''),(SELECT i.email FROM auth_invitations i WHERE i.member_id=p.member_id
         AND i.consumed_at IS NOT NULL ORDER BY i.consumed_at DESC LIMIT 1),'') AS email,
-      COALESCE(d.about,'') AS about, d.avatar IS NOT NULL AS "hasAvatar"
+      COALESCE(d.about,'') AS about,p.updated_at AS "updatedAt", d.avatar IS NOT NULL AS "hasAvatar"
       FROM staff_profiles p LEFT JOIN staff_account_details d ON d.account_id=$2
+      LEFT JOIN member_notifications n ON n.member_id=p.member_id
       WHERE p.member_id=$1 AND p.active`,[actor.member_id,actor.id])
     if (!profile) throw new HttpError(404,'Staff profile unavailable')
     return c.json({...profile,username:actor.username,groups:actor.groups})
@@ -66,18 +67,37 @@ export function registerStaffAccountProfile(api: Hono) {
           !avatar.subarray(-2).equals(Buffer.from([255,217]))) throw new HttpError(400,'Choose a valid profile picture')
     }
     const db = await profileDb()
-    const result = await db.query(`WITH profile AS (
+    const client = await db.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SELECT pg_advisory_xact_lock(681902)')
+      const result = await client.query(`WITH profile AS (
       UPDATE staff_profiles p SET full_name=$3,job_title=$4,phone=$5,updated_at=now()
       FROM auth_accounts a
       WHERE p.member_id=$1 AND a.id=$2 AND a.member_id=p.member_id AND a.enabled AND p.active
-      RETURNING p.member_id
+      RETURNING p.member_id,p.updated_at
+    ), member AS (
+      UPDATE members m SET name=$3,role=$4,initials=upper(left($3,1))
+      FROM profile p WHERE m.id=p.member_id
+    ), notifications AS (
+      INSERT INTO member_notifications(member_id,member_name,email,enabled)
+      SELECT member_id,$3,$6,false FROM profile
+      ON CONFLICT(member_id) DO UPDATE SET member_name=excluded.member_name,email=excluded.email,
+        enabled=member_notifications.enabled AND excluded.email<>'',updated_at=now()
     ) INSERT INTO staff_account_details(account_id,email,about,avatar)
       SELECT $2,$6,$7,$8 FROM profile ON CONFLICT(account_id) DO UPDATE
       SET email=excluded.email,about=excluded.about,
         avatar=CASE WHEN $9='keep' THEN staff_account_details.avatar ELSE excluded.avatar END
-      RETURNING avatar IS NOT NULL AS "hasAvatar"`,[actor.member_id,actor.id,fullName,designation,phone,email,about,avatar,photo])
+      RETURNING avatar IS NOT NULL AS "hasAvatar",(SELECT updated_at FROM profile) AS "updatedAt"`,[actor.member_id,actor.id,fullName,designation,phone,email,about,avatar,photo])
     if (!result.rowCount) throw new HttpError(404,'Staff profile unavailable')
-    return c.json({fullName,email,phone,designation,about,hasAvatar:result.rows[0].hasAvatar,username:actor.username,groups:actor.groups})
+      await client.query('COMMIT')
+      onStaffChanged?.()
+      return c.json({fullName,email,phone,designation,about,hasAvatar:result.rows[0].hasAvatar,updatedAt:result.rows[0].updatedAt,username:actor.username,groups:actor.groups})
+    } catch (error) {
+      await client.query('ROLLBACK')
+      if ((error as {code?:string}).code==='23505') throw new HttpError(409,'That email is already assigned to another staff record')
+      throw error
+    } finally {client.release()}
   })
 
   api.get(prefix+'/avatar',async c => {

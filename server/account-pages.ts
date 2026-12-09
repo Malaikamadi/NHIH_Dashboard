@@ -10,7 +10,7 @@ ${connectStyles}
 </style></head><body${workspacePage?' class="workspace"':' class="staff-auth"'}><button type="button" id="authTheme" class="staff-theme" data-staff-theme${workspacePage?' hidden':''}><span class="theme-icon" aria-hidden="true"></span><span class="theme-label"></span></button><main><header${workspacePage?' hidden':''}><img class="staff-login-logo" src="/desk-logo.jpg" alt="Ministry of Health emblem"><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1 id="productName">NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2 id="accessHeading"${workspacePage?' hidden':''}>${activate?'Activate your account':'Sign in'}</h2><p id="accessIntro"${workspacePage?' hidden':''}>${workspacePage?'':activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"${workspacePage?' hidden':''}><label for="username">${activate?'Username':'Username or Email'}</label><input id="username" autocomplete="username" required minlength="3" maxlength="${activate?100:254}" placeholder="${activate?'Choose a username':'Enter your username or email'}"><label for="password">Password</label><div class="staff-password-field"><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024" placeholder="Enter your password"><button type="button" id="revealPassword" aria-pressed="false">Show</button></div>${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':'<div class="staff-login-options"><label><input type="checkbox" id="rememberLogin"> Remember username or email</label><button type="button" id="forgotPassword">Forgot password?</button></div>'}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><details id="staffLoginHelp"${workspacePage?' hidden':''}><summary>Need help accessing your account?</summary><p>Contact your NHIH system administrator to request help with your Staff Access account.</p></details><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><header class="connect-identity">
   <div class="staff-brand">
     <button type="button" id="sidebarToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="staffSidebar">${staffIcon('menu')}</button>
-    <div class="connect-brand"><strong>NHIH Connect</strong><p>Ministry of Health · Sierra Leone</p></div>
+    <img class="workspace-emblem" src="/desk-logo.jpg" alt=""><div class="connect-brand"><p>Ministry of Health · Sierra Leone</p><strong>NHIH Connect</strong><span class="workspace-brand-name">National Health Information Hub</span></div>
   </div>
   <div class="staff-header-actions"><button type="button" class="staff-theme" data-staff-theme><span class="theme-icon" aria-hidden="true"></span><span class="theme-label"></span></button>
     <details id="staffNotifications" class="staff-dropdown">
@@ -22,7 +22,24 @@ ${connectStyles}
       <div class="staff-dropdown-menu"><div class="staff-mobile-identity"><strong id="mobileStaffName"></strong><p id="mobileStaffRole"></p></div><button id="profileMenuLink" type="button">Profile information</button><button id="settingsMenuLink" type="button">Account settings</button><button id="menuLogout" type="button">Sign out</button></div>
     </details>
   </div>
-</header><aside id="staffSidebar"><nav class="workspace-nav" aria-label="Staff workspace"><span class="connect-nav-label">Workspace</span><button type="button" data-panel="personal" aria-current="true">${staffIcon('workspace')}My Workspace</button><button type="button" data-panel="teamPanel">${staffIcon('team')}Team Workspace</button><button type="button" data-panel="liveSessionsPanel">${staffIcon('live')}Live Sessions</button><button type="button" data-panel="messagesPanel">${staffIcon('messages')}Messages<span id="messagesBadge" class="staff-badge" hidden></span></button><button type="button" data-panel="filesPanel">${staffIcon('files')}Files</button><span class="connect-nav-label connect-account-label">Account</span><button type="button" data-panel="staffProfile" hidden>My Profile</button><button type="button" data-panel="groupManagement" hidden>${staffIcon('team')}Group Management</button><button type="button" data-panel="admin" hidden>${staffIcon('settings')}Hub Management</button></nav><button id="logout" type="button">${staffIcon('logout')}Sign out</button></aside><div class="connect-content"><div class="tiles workspace-panels"><article class="tile" id="personal"><h2>My Workspace</h2><dl class="connect-stats" aria-label="Task summary"><div><dt>Assigned</dt><dd id="taskAssigned">–</dd></div><div><dt>Pending</dt><dd id="taskPending">–</dd></div><div><dt>Completed</dt><dd id="taskCompleted">–</dd></div></dl><h3>My Tasks</h3><div id="operationsTasks" class="work-list" aria-live="polite"></div><h3>Team Workspace assignments</h3><div id="personalTasks" class="work-list" aria-live="polite"></div><section class="connect-recent"><div class="files-toolbar"><h3>Recent Files</h3><button type="button" id="openRecentFiles">Open Files</button></div><div id="recentFiles" class="work-list"></div></section>${staffHomeMarkup}</article><article class="tile" id="filesPanel" hidden><h2>Files</h2>${personalFilesMarkup}</article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
+</header><aside id="staffSidebar"><nav class="workspace-nav" aria-label="Staff workspace"><span class="connect-nav-label">Workspace</span><button type="button" data-panel="personal" aria-current="true">${staffIcon('workspace')}My Workspace</button><button type="button" data-panel="teamPanel">${staffIcon('team')}Team Workspace</button><button type="button" data-panel="liveSessionsPanel">${staffIcon('live')}Live Sessions</button><button type="button" data-panel="messagesPanel">${staffIcon('messages')}Messages<span id="messagesBadge" class="staff-badge" hidden></span></button><button type="button" data-panel="filesPanel">${staffIcon('files')}Files</button><span class="connect-nav-label connect-account-label">Account</span><button type="button" data-panel="staffProfile">${staffIcon('settings')}Settings</button><button type="button" data-panel="groupManagement" hidden>${staffIcon('team')}Group Management</button><button type="button" data-panel="admin" hidden>${staffIcon('settings')}Hub Management</button></nav><button id="logout" type="button">${staffIcon('logout')}Sign out</button></aside><div class="connect-content"><div class="tiles workspace-panels"><article class="tile" id="personal">
+<div class="workspace-breadcrumb">Workspace <span aria-hidden="true">/</span> <strong>Overview</strong></div>
+<div class="workspace-welcome">
+  <div><h2 id="workspaceWelcome">My Workspace</h2><p>Manage your tasks, team work, sessions and files.</p></div>
+  <div class="workspace-group-box">${staffIcon('team')}<span>Functional groups</span><div id="workspaceGroups"></div></div>
+</div>
+<section class="workspace-card">
+  <div class="workspace-card-heading"><h3>${staffIcon('workspace')} My Tasks</h3><button type="button" id="showAllAssignedTasks" class="workspace-text-button" hidden>View all →</button></div>
+  <div class="workspace-task-head" hidden id="workspaceTaskHead"><span>Task</span><span>Status</span><span>Last recorded</span></div>
+  <div id="operationsTasks" class="work-list" aria-live="polite"></div>
+</section>
+<section class="workspace-card">
+  <div class="workspace-card-heading"><h3>${staffIcon('team')} Team Workspace assignments</h3></div>
+  <div id="personalTasks" class="work-list workspace-team-tasks" aria-live="polite"></div>
+</section>
+<section class="workspace-card" id="workspaceFilesSlot">${personalFilesMarkup}</section>
+${staffHomeMarkup}</article>
+<article class="tile" id="filesPanel" hidden><h2>Files</h2><div id="dedicatedFilesSlot"></div></article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
 <button type="button" id="openLiveSessions">Open Live Sessions</button><p id="teamStatus" role="status"></p><p id="teamOverview"></p>
 <section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
 <div id="sessionTools" class="team-actions"></div><p id="sessionFilter" role="status"></p></section>
@@ -32,9 +49,8 @@ ${connectStyles}
 <form id="teamDocumentForm" hidden><label for="documentTitle">Document title</label><input id="documentTitle" maxlength="200" required><label for="documentUrl">HTTPS document link</label><input id="documentUrl" type="url" maxlength="2048" required><label for="documentTask">Related task</label><select id="documentTask"></select><button>Share link</button></form>
 <h3>Shared tasks</h3><div id="teamTasks" class="work-list"></div>
 <h3>Documents</h3><div id="teamDocuments" class="work-list"></div></article><article class="tile" id="liveSessionsPanel" hidden>${liveRoomMarkup}</article><article class="tile" id="groupManagement" hidden><h2>Functional group membership</h2><p>Import enabled staff accounts into All NHIH Staff so that tasks can be assigned before organizing functional groups.</p><button id="importStaffRoster" type="button">Import NHIH staff roster</button><h3>Staff roster</h3><label for="departmentFilter">Department group</label><select id="departmentFilter"><option value="">All departments</option></select><div class="connect-table" role="region" aria-label="Staff roster" tabindex="0"><table><thead><tr><th scope="col">Staff member</th><th scope="col">Department</th><th scope="col">Suggested group</th><th scope="col">Staff Access</th></tr></thead><tbody id="staffDepartmentRoster"></tbody></table></div><form id="groupMembershipForm"><label for="membershipGroup">Functional group</label><select id="membershipGroup" required></select><label for="membershipStaff">Staff account</label><select id="membershipStaff" required></select><button id="addGroupMember" disabled>Add to group</button></form><p id="membershipStatus" role="status"></p><h3>Group members</h3><ul id="membershipRoster"></ul></article><article class="tile" id="admin" hidden><h2>Hub Management</h2><p>Staff onboarding and account administration.</p><button id="openInvite" type="button">Invite Staff</button><form id="inviteForm" hidden><label for="inviteMember">Staff member</label><select id="inviteMember" required></select><label for="inviteEmail">Email</label><input id="inviteEmail" type="email" maxlength="254" required><label for="inviteGroup">Functional group</label><input id="inviteGroup" maxlength="100" required><button id="createInvite">Generate invitation link</button><label for="inviteLink" id="inviteLinkLabel" hidden>Copy and share this link privately</label><input id="inviteLink" readonly hidden><p id="inviteStatus" role="status"></p></form></article><article class="tile" id="messagesPanel" hidden><h2>Messages</h2><p>Private conversations with active colleagues.</p><button id="connect">Open messages</button></article></div><section id="chat" hidden><h2>Conversations</h2><div class="chatlayout"><aside class="chatlist"><h3>Chats</h3><input id="searchPeople" placeholder="Search colleagues" aria-label="Search colleagues"><select id="peer" hidden></select><div id="people"></div></aside><div class="chatmain"><h3 id="chatName">Select a colleague</h3><button id="refresh">Refresh conversation</button><div id="conversation" aria-live="polite"></div><div id="emojirow" class="emojirow" hidden></div><div class="composer"><button id="emoji" aria-label="Choose emoji">😊</button><textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2"></textarea><button id="send">Send</button></div><p id="chatStatus" role="status"></p></div></div></section></div></section></main><script>
-const activation=${activate};const isWorkspace=${workspacePage};const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit'),profile=document.getElementById('profile');async function request(path,body){const r=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(Error(r.status===500?'Service unavailable':data.error||'Request failed'),{status:r.status});return data}let current;function show(data){if(!isWorkspace){location.replace('/staff/workspace');return}current=data;document.querySelector('[data-panel=groupManagement]').hidden=!data.roles.includes('operations_manager');document.body.classList.add('workspace');document.getElementById('productName').textContent='NHIH Connect';document.getElementById('accessHeading').hidden=true;document.getElementById('accessIntro').hidden=true;document.getElementById('team').textContent=data.groups.join(', ');document.querySelector('[data-panel=admin]').hidden=!data.roles.includes('super_admin');document.getElementById('personalGroups').textContent=data.groups.join(', ')||'No group assigned';document.getElementById('team').textContent=data.groups.length?'Your functional groups: '+data.groups.join(', '):'No team assigned.';form.hidden=true;profile.hidden=false;document.getElementById('name').textContent=data.full_name;document.getElementById('role').textContent=data.job_title;document.getElementById('mobileStaffName').textContent=data.full_name;document.getElementById('mobileStaffRole').textContent=data.job_title;document.getElementById('newAnnouncement').hidden=!data.roles.some(role=>['operations_manager','super_admin'].includes(role));status.textContent='';loadWorkspace();void loadStaffProfile()}if(activation&&!/^[A-Za-z0-9_-]{43}$/.test(token)){submit.disabled=true;status.textContent='Open a valid invitation link.'}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const username=document.getElementById('username').value.trim(),password=document.getElementById('password').value;if(activation){if(password!==document.getElementById('confirm').value)throw Error('Passwords do not match');await request('activate',{token,username,password});form.reset();form.hidden=true;status.textContent='Account activated. ';const a=document.createElement('a');a.href='/api/account/sign-in';a.textContent='Continue to sign in';status.append(a)}else{const account=await request('login',{username,password});try{const remember=document.getElementById('rememberLogin');if(remember?.checked)localStorage.setItem('nhih-staff-login',username);else localStorage.removeItem('nhih-staff-login')}catch{} show(account);form.reset()}}catch(e){status.textContent=e.message}finally{submit.disabled=false}};document.getElementById('logout').onclick=async()=>{try{await request('logout',{});location.replace('/api/account/sign-in')}catch(e){status.textContent=e.message}};
+const activation=${activate};const isWorkspace=${workspacePage};const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit'),profile=document.getElementById('profile');async function request(path,body){const r=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(Error(r.status===500?'Service unavailable':data.error||'Request failed'),{status:r.status});return data}let current;function show(data){if(!isWorkspace){location.replace('/staff/workspace');return}current=data;document.querySelector('[data-panel=groupManagement]').hidden=!data.roles.includes('operations_manager');document.body.classList.add('workspace');document.getElementById('productName').textContent='NHIH Connect';document.getElementById('accessHeading').hidden=true;document.getElementById('accessIntro').hidden=true;document.getElementById('team').textContent=data.groups.join(', ');document.querySelector('[data-panel=admin]').hidden=!data.roles.includes('super_admin');document.getElementById('personalGroups').textContent=data.groups.join(', ')||'No group assigned';document.getElementById('team').textContent=data.groups.length?'Your functional groups: '+data.groups.join(', '):'No team assigned.';form.hidden=true;profile.hidden=false;document.getElementById('name').textContent=data.full_name;document.getElementById('role').textContent=data.job_title;document.getElementById('mobileStaffName').textContent=data.full_name;document.getElementById('mobileStaffRole').textContent=data.job_title;document.getElementById('workspaceWelcome').textContent='Welcome back, '+data.full_name;const groupList=document.getElementById('workspaceGroups');groupList.replaceChildren(...(data.groups.length?data.groups:['No group assigned']).map(group=>{const chip=document.createElement('span');chip.textContent=group;return chip}));document.getElementById('newAnnouncement').hidden=!data.roles.some(role=>['operations_manager','super_admin'].includes(role));status.textContent='';loadWorkspace();void loadStaffProfile()}if(activation&&!/^[A-Za-z0-9_-]{43}$/.test(token)){submit.disabled=true;status.textContent='Open a valid invitation link.'}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const username=document.getElementById('username').value.trim(),password=document.getElementById('password').value;if(activation){if(password!==document.getElementById('confirm').value)throw Error('Passwords do not match');await request('activate',{token,username,password});form.reset();form.hidden=true;status.textContent='Account activated. ';const a=document.createElement('a');a.href='/api/account/sign-in';a.textContent='Continue to sign in';status.append(a)}else{const account=await request('login',{username,password});try{const remember=document.getElementById('rememberLogin');if(remember?.checked)localStorage.setItem('nhih-staff-login',username);else localStorage.removeItem('nhih-staff-login')}catch{} show(account);form.reset()}}catch(e){status.textContent=e.message}finally{submit.disabled=false}};document.getElementById('logout').onclick=async()=>{try{await request('logout',{});location.replace('/api/account/sign-in')}catch(e){status.textContent=e.message}};
 
-document.getElementById('openRecentFiles').onclick = () => document.querySelector('[data-panel=filesPanel]').click();
 let pendingStaffPeer;
 const workspaceButtons = [...document.querySelectorAll('.workspace-nav button')];
 for (const button of workspaceButtons) {
@@ -47,6 +63,10 @@ for (const button of workspaceButtons) {
       const selected = item === button;
       document.getElementById(item.dataset.panel).hidden = !selected;
       item.setAttribute('aria-current', String(selected));
+    }
+    if (['personal','filesPanel'].includes(button.dataset.panel)) {
+      document.getElementById(button.dataset.panel==='personal'?'workspaceFilesSlot':'dedicatedFilesSlot')
+        .append(document.getElementById('personalFiles'));
     }
     if (button.dataset.panel === 'personal') {
       loadOperationsTasks();
@@ -216,17 +236,22 @@ function renderTasks(container, tasks) {
 }
 
 let operationsTasksLoading = false;
-let operationsTasksVersion;
+let operationsTasksVersion, allTasks=false;
+function updateTaskVisibility() {
+  const rows=[...document.querySelectorAll('#operationsTasks details')];
+  rows.forEach((row,index)=>{row.hidden=!allTasks&&index>=5;});
+  const toggle=document.getElementById('showAllAssignedTasks');
+  toggle.hidden=rows.length<=5;
+  toggle.textContent=allTasks?'Show fewer ↑':'View all →';
+  toggle.setAttribute('aria-expanded',String(allTasks));
+}
+document.getElementById('showAllAssignedTasks').onclick=()=>{allTasks=!allTasks;updateTaskVisibility();};
 async function loadOperationsTasks() {
   if (!current || document.hidden || document.getElementById('personal').hidden || operationsTasksLoading) return;
   operationsTasksLoading = true;
   const list = document.getElementById('operationsTasks');
   try {
     const tasks = await request('workspace/operations-tasks');
-    const completed = tasks.filter(task => task.status === 'completed').length;
-    document.getElementById('taskAssigned').textContent = tasks.length;
-    document.getElementById('taskPending').textContent = tasks.length - completed;
-    document.getElementById('taskCompleted').textContent = completed;
     const version = JSON.stringify(tasks);
     if (version === operationsTasksVersion) return;
     const statuses = {
@@ -241,6 +266,7 @@ async function loadOperationsTasks() {
     });
     const expanded = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.taskId));
     list.replaceChildren();
+    document.getElementById('workspaceTaskHead').hidden=!tasks.length;
     if (!tasks.length) list.append(paragraph('No Dashboard or Command Desk tasks assigned to you.'));
     for (const task of tasks) {
       const details = document.createElement('details');
@@ -253,7 +279,13 @@ async function loadOperationsTasks() {
       const taskStatus = document.createElement('span');
       taskStatus.className = 'connect-task-status ' + task.status;
       taskStatus.textContent = statuses[task.status] || task.status;
-      title.append(name, taskStatus);
+      const recorded=document.createElement('time');
+      recorded.className='workspace-task-date';
+      if (task.recordedAt) {
+        recorded.dateTime=task.recordedAt;
+        recorded.textContent=dueDate.format(new Date(task.recordedAt));
+      } else recorded.textContent='—';
+      title.append(name, taskStatus, recorded);
       details.append(title);
       if (task.description) details.append(paragraph(task.description));
       details.append(paragraph(
@@ -262,6 +294,7 @@ async function loadOperationsTasks() {
       ));
       list.append(details);
     }
+    updateTaskVisibility();
     operationsTasksVersion = version;
   } catch (error) {
     operationsTasksVersion = undefined;

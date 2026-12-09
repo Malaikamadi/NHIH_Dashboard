@@ -393,4 +393,57 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 [data-theme=light] .workspace #liveRoom {background:#e1efef;color:#10353c;}
 [data-theme=light] .workspace #liveRoom :is(.live-lobby-forms form,.live-session-row,.live-presentation,.live-layout aside) {background:#f6fbfb;border-color:#b8d0d3;}
 [data-theme=light] .workspace #liveRoom :is(#liveStatus,#liveAudioStatus,.live-session-row p,#livePeople,#livePage) {color:#36575d;}
+
+.workspace-emblem {width:42px;height:42px;border-radius:50%;object-fit:contain;flex:none;}
+.workspace .connect-brand strong {display:inline-block;}
+.workspace-brand-name {color:#b9d6da;margin-inline-start:10px;padding-inline-start:10px;border-inline-start:1px solid #789095;font-size:.82rem;}
+.workspace-breadcrumb {display:flex;gap:7px;color:var(--connect-muted);font-size:.83rem;margin-bottom:18px;}
+.workspace-breadcrumb strong {color:var(--connect-accent);}
+.workspace-welcome {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:20px;}
+.workspace #personal .workspace-welcome h2 {margin:0;}
+.workspace-welcome p {margin:5px 0 0;color:var(--connect-muted);}
+.workspace-group-box,#workspaceGroups {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.workspace-group-box {background:var(--connect-paper);padding:12px;border:1px solid var(--connect-line);border-radius:12px;font-size:.83rem;}
+.workspace-group-box .staff-icon,.workspace-card-heading .staff-icon {color:var(--connect-accent);}
+#workspaceGroups span {background:#255149;color:#d6f5ed;padding:4px 9px;border-radius:99px;overflow-wrap:anywhere;}
+.workspace-card {min-width:0;background:var(--connect-paper);border:1px solid var(--connect-line);border-radius:15px;margin-bottom:14px;padding:14px 16px;}
+.workspace-card-heading {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
+.workspace #personal .workspace-card h3 {display:flex;align-items:center;gap:8px;margin:0;}
+.workspace-card-heading .workspace-text-button {width:auto;margin:0;padding:5px;background:none;color:var(--connect-accent);border:0;}
+.workspace-task-head,#operationsTasks summary {display:grid;grid-template-columns:minmax(0,2.2fr) minmax(95px,1fr) minmax(120px,1fr);gap:10px;align-items:center;padding:8px 10px;}
+.workspace-task-head {background:#1c2b31;color:#d3e2e5;border-radius:7px;font-size:.81rem;font-weight:650;}
+.workspace #operationsTasks {gap:0;margin:0;}
+.workspace #operationsTasks details {border:0;border-bottom:1px solid var(--connect-line);border-radius:0;padding:0;background:none;}
+.workspace #operationsTasks details:last-child {border-bottom:0;}
+.workspace #operationsTasks details[open] > p {padding:0 10px 8px;}
+#operationsTasks summary > span:first-child::before {align-self:baseline;}
+#operationsTasks .connect-task-status {justify-self:start;background:#27363a;border-radius:99px;padding:4px 8px;font-size:.78rem;white-space:normal;}
+#operationsTasks .connect-task-status.completed {background:#173a2c;color:#a1e7bd;}
+#operationsTasks .connect-task-status.overdue {background:#482629;color:#ffadb3;}
+.workspace-task-date {color:var(--connect-muted);font-size:.8rem;}
+.workspace-team-tasks > p:only-child {padding:14px;text-align:center;background:#19262b;border-radius:8px;margin:0;}
+#workspaceFilesSlot #personalFiles {border:0;margin:0;}
+#workspaceFilesSlot #personalFiles > .files-toolbar:first-child {margin-top:0;}
+.workspace .workspace-files-empty {text-align:center;border-style:dashed;padding:24px;background:#141d21;color:var(--connect-muted);}
+[data-theme=light] .workspace .workspace-brand-name {color:#43656a;}
+[data-theme=light] .workspace #workspaceGroups span {background:#dceee6;color:#174b40;}
+[data-theme=light] .workspace .workspace-task-head,[data-theme=light] .workspace .workspace-team-tasks > p:only-child,[data-theme=light] .workspace .workspace-files-empty {background:#eef4f5;color:#29444d;}
+[data-theme=light] .workspace #operationsTasks .connect-task-status {background:#e7edf0;}
+[data-theme=light] .workspace #operationsTasks .connect-task-status.completed {background:#d8f2e3;color:#185739;}
+[data-theme=light] .workspace #operationsTasks .connect-task-status.overdue {background:#ffe1e4;color:#8b2230;}
+@media(max-width:900px) {.workspace-brand-name {display:none;}}
+@media(max-width:620px) {
+ .workspace-card {padding:12px;}
+ #workspaceTaskHead {display:none!important;}
+ #operationsTasks summary {grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding:9px 4px;}
+ .workspace-task-date {grid-column:1/-1;padding-inline-start:14px;}
+}
+@media(max-width:420px) {
+ .workspace-emblem,.workspace .connect-identity .connect-brand p {display:none;}
+ .workspace .connect-identity {gap:6px;padding-inline:8px;}
+ .workspace .staff-brand {gap:6px;flex:1;}
+ .workspace .connect-brand {min-width:0;}
+ .workspace .connect-brand strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;}
+ .workspace .staff-header-actions {flex:none;}
+}
 `

@@ -146,6 +146,7 @@ export function registerTeamWorkspace(api: Hono) {
       title: task.title,
       description: task.description,
       dueDate: task.dueDate,
+      recordedAt: task.completedAt ?? task.createdAt,
       status: displayStatus(task, now),
       priority: task.priority,
       progress: task.progress,
