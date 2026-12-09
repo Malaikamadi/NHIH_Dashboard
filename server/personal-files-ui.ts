@@ -9,23 +9,42 @@ export const personalFilesMarkup = `
         accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.heic">
     </div>
   </div>
-  <nav class="files-controls files-views" aria-label="File views">
+  <div class="files-browser-bar"><nav class="files-controls files-views" aria-label="File sections">
     <button type="button" data-file-view="mine" aria-current="true">My Files</button>
     <button type="button" data-file-view="shared">Shared with Me</button>
     <button type="button" data-file-view="trash">Trash</button>
   </nav>
+  <div class="files-controls files-layout-options" role="group" aria-label="File display">
+    <button type="button" data-file-layout="grid" aria-pressed="false">Grid</button>
+    <button type="button" data-file-layout="list" aria-pressed="true">List</button>
+    <button type="button" data-file-layout="preview" aria-pressed="false">Preview</button>
+  </div></div>
   <div class="files-toolbar">
     <button type="button" class="files-secondary" id="fileRoot" hidden>Back to My Files</button>
     <strong id="fileLocation"></strong>
-    <input id="searchFiles" type="search" placeholder="Search files" aria-label="Search files">
+    <div class="files-search-sort">
+      <input id="searchFiles" type="search" placeholder="Search files" aria-label="Search files">
+      <select id="sortFiles" aria-label="Sort files"><option value="name">Name</option><option value="date">Date added</option><option value="size">Size</option></select>
+    </div>
   </div>
   <p id="filesStatus" role="status"></p>
-  <div id="filesList" class="work-list"></div>
+  <div id="filesBrowser">
+    <div class="files-list-wrap">
+      <div id="filesColumns" hidden><span>Name</span><span>Type</span><span>Size</span><span>Date added</span><span>Actions</span></div>
+      <div id="filesList" class="work-list"></div>
+    </div>
+    <aside id="inlineFilePreview" aria-labelledby="inlineFileTitle" hidden>
+      <h4 id="inlineFileTitle">File preview</h4>
+      <div id="inlineFileContent"></div>
+      <nav id="inlineFilePages" class="files-controls" aria-label="Preview pages" hidden></nav>
+    </aside>
+  </div>
+  <p id="filesCount" aria-live="polite"></p>
   <dialog id="filePreviewDialog" aria-labelledby="filePreviewTitle">
     <div class="files-toolbar"><h3 id="filePreviewTitle"></h3><button type="button" id="closeFilePreview">Close preview</button></div>
     <div id="filePreviewContent"></div>
     <nav id="filePreviewNav" class="files-controls" aria-label="Preview pages" hidden>
-      <button type="button" id="filePreviewPrev">Previous</button><span id="filePreviewPage" aria-live="polite"></span><button type="button" id="filePreviewNext">Next</button>
+
     </nav>
   </dialog>
   <dialog id="fileDialog" aria-labelledby="fileDialogTitle">
@@ -54,6 +73,16 @@ export const personalFilesMarkup = `
 export const personalFilesScript = String.raw`
 const fileEl = id => document.getElementById(id);
 const fileRequest = (path, body) => request('personal-files/' + path, body);
+let fileLayout='list', fileLayoutOwner='', inlineSelection='', inlineRequest=0;
+const fileLayouts=['grid','list','preview'];
+function loadFileLayoutPreference() {
+  if(!current||fileLayoutOwner===current.id)return;
+  fileLayoutOwner=current.id;
+  try {
+    const mode=localStorage.getItem('nhih-files-layout:'+current.id);
+    if(fileLayouts.includes(mode))fileLayout=mode;
+  }catch{}
+}
 let fileView = 'mine', activeFolder = '', fileData, shareFile, staffDirectory = [], filesLoadId = 0;
 const fileDialog = fileEl('fileDialog');
 const fileMessage = message => { fileEl('filesStatus').textContent = message; };
@@ -68,6 +97,7 @@ function fileButton(label, action) {
 }
 
 async function loadPersonalFiles() {
+  loadFileLayoutPreference();
   const attempt = ++filesLoadId;
   try {
     const data = await fileRequest('list');
@@ -79,73 +109,142 @@ async function loadPersonalFiles() {
   }
 }
 
+const fileSize=new Intl.NumberFormat('en',{maximumFractionDigits:1});
+const fileDate=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Africa/Freetown'});
+function makeFileLabel(item,folder) {
+  const name=document.createElement('button');
+  name.type='button';
+  name.className='file-browser-name';
+  const badge=document.createElement('span');
+  const ext=folder?'folder':item.name.includes('.')?item.name.split('.').pop().toLowerCase():'file';
+  badge.className='file-type-badge file-type-'+(['folder','pdf','xlsx','docx','png','jpg'].includes(ext)?ext:'generic');
+  badge.textContent=folder?'Folder':ext.slice(0,8).toUpperCase();
+  badge.setAttribute('aria-hidden','true');
+  const text=document.createElement('strong');
+  text.textContent=item.name;
+  name.append(badge,text);
+  return name;
+}
+function resetInlineFile() {
+  inlineSelection='';
+  inlineRequest++;
+  fileEl('inlineFileTitle').textContent='File preview';
+  fileEl('inlineFileContent').replaceChildren(paragraph('Select a file to preview it here.'));
+  fileEl('inlineFilePages').hidden=true;
+}
+async function selectInlineFile(item) {
+  resetInlineFile();
+  inlineSelection=item.id;
+  const attempt=inlineRequest;
+  renderPersonalFiles();
+  const content=fileEl('inlineFileContent');
+  fileEl('inlineFileTitle').textContent=item.name;
+  content.replaceChildren(paragraph('Loading preview…'));
+  try {
+    const data=await fileRequest(item.id+'/preview');
+    if(attempt!==inlineRequest)return;
+    renderFilePreview(item,data,content,fileEl('inlineFilePages'));
+  } catch(error) {
+    if(attempt===inlineRequest)content.replaceChildren(paragraph(error.message));
+  }
+  if(attempt===inlineRequest && matchMedia('(max-width:800px)').matches) {
+    fileEl('inlineFilePreview').scrollIntoView({block:'nearest'});
+  }
+}
+function fileRow(item,folder) {
+  const row=document.createElement('div');
+  row.className='files-row'+(inlineSelection===item.id?' file-selected':'');
+  const name=makeFileLabel(item,folder);
+  const activate=folder?()=>{
+    activeFolder=item.id;
+    fileEl('searchFiles').value='';
+    resetInlineFile();
+    renderPersonalFiles();
+  }:()=>fileLayout==='preview'?selectInlineFile(item):openFilePreview(item);
+  name.disabled=fileView==='trash';
+  if(!name.disabled)name.onclick=activate;
+  if(!folder&&fileLayout==='preview'&&fileView!=='trash')name.setAttribute('aria-pressed',String(inlineSelection===item.id));
+  const info=document.createElement('div');
+  info.className='file-name-cell';
+  info.append(name);
+  if(item.owner)info.append(paragraph('Shared by '+item.owner));
+  const type=paragraph(folder?'Folder':item.name.includes('.')?item.name.split('.').pop().toUpperCase():'File');
+  const size=paragraph(folder?'—':fileSize.format(item.size/1024)+' KB');
+  const date=paragraph(item.uploaded_at?fileDate.format(new Date(item.uploaded_at)):'—');
+  type.className='file-detail file-kind';
+  size.className='file-detail file-size';
+  date.className='file-detail file-date';
+  const actions=document.createElement('div');
+  actions.className='files-controls file-row-actions';
+  if(folder)actions.append(fileButton('Open',activate));
+  else if(fileView==='trash')actions.append(fileButton('Restore',()=>changeFile(item,'restore','File restored.')));
+  else {
+    const download=document.createElement('a');
+    download.href='/api/account/personal-files/'+encodeURIComponent(item.id)+'/download';
+    download.textContent='Download';
+    download.setAttribute('aria-label','Download '+item.name);
+    actions.append(fileButton('Preview',activate),download);
+    if(fileView==='mine')actions.append(
+      fileButton('Share',()=>openFileShare(item)),
+      fileButton('Delete',()=>changeFile(item,'trash','File moved to Trash.'))
+    );
+  }
+  row.append(info,type,size,date,actions);
+  return row;
+}
 function renderPersonalFiles() {
-  if (!fileData) return;
-  const list = fileEl('filesList');
-  const search = fileEl('searchFiles').value.trim().toLowerCase();
-  const folder = fileData.folders.find(item => item.id === activeFolder);
-  fileEl('fileLocation').textContent = fileView === 'mine' && folder ? folder.name : '';
-  fileEl('fileRoot').hidden = fileView !== 'mine' || !folder;
-  fileEl('fileCreateActions').hidden = fileView !== 'mine';
-  fileEl('newFolder').hidden = Boolean(folder);
-  list.replaceChildren();
-  const matches = item => item.name.toLowerCase().includes(search);
-  if (fileView === 'mine' && !folder) {
-    for (const item of fileData.folders.filter(matches)) {
-      const row = document.createElement('div');
-      row.className = 'files-row';
-      row.append(paragraph(item.name + ' · Folder'), fileButton('Open', () => {
-        activeFolder = item.id;
-        fileEl('searchFiles').value = '';
-        renderPersonalFiles();
-      }));
-      list.append(row);
-    }
+  if(!fileData)return;
+  const list=fileEl('filesList');
+  const search=fileEl('searchFiles').value.trim().toLowerCase();
+  const folder=fileData.folders.find(item=>item.id===activeFolder);
+  fileEl('fileLocation').textContent=fileView==='mine'&&folder?'My Files / '+folder.name:'';
+  fileEl('fileRoot').hidden=fileView!=='mine'||!folder;
+  fileEl('fileCreateActions').hidden=fileView!=='mine';
+  fileEl('newFolder').hidden=Boolean(folder);
+  const split=fileLayout==='preview'&&fileView!=='trash';
+  fileEl('filesBrowser').dataset.layout=split?'preview':fileLayout==='grid'?'grid':'list';
+  fileEl('inlineFilePreview').hidden=!split;
+  const matches=item=>item.name.toLowerCase().includes(search);
+  const folders=fileView==='mine'&&!folder?fileData.folders.filter(matches):[];
+  const files=(fileView==='shared'?fileData.shared:fileData.files.filter(item=>fileView==='trash'
+    ?Boolean(item.deleted_at):!item.deleted_at&&(item.folder_id||'')===activeFolder)).filter(matches);
+  const order=fileEl('sortFiles').value;
+  const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
+  folders.sort(byName);
+  files.sort((a,b)=>(order==='size'?b.size-a.size:order==='date'
+    ? new Date(b.uploaded_at)-new Date(a.uploaded_at):0)||byName(a,b));
+  if(!split||!files.some(item=>item.id===inlineSelection)){
+    if(inlineSelection||!fileEl('inlineFileContent').childElementCount)resetInlineFile();
   }
-  const files = fileView === 'shared' ? fileData.shared :
-    fileData.files.filter(item => fileView === 'trash' ? Boolean(item.deleted_at) :
-      !item.deleted_at && (item.folder_id || '') === activeFolder);
-  for (const item of files.filter(matches)) {
-    const row = document.createElement('div');
-    row.className = 'files-row';
-    const info = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = item.name;
-    info.append(title, paragraph((item.owner ? 'Shared by ' + item.owner + ' · ' : '') +
-      new Intl.NumberFormat('en', {maximumFractionDigits:1}).format(item.size / 1024) + ' KB'));
-    const actions = document.createElement('div');
-    actions.className = 'files-controls';
-    if (fileView === 'trash') {
-      actions.append(fileButton('Restore', () => changeFile(item, 'restore', 'File restored.')));
-    } else {
-      const download = document.createElement('a');
-      download.href = '/api/account/personal-files/' + item.id + '/download';
-      download.textContent = 'Download';
-      download.setAttribute('aria-label', 'Download ' + item.name);
-      actions.append(fileButton('Preview', () => openFilePreview(item)), download);
-      if (fileView === 'mine') actions.append(
-        fileButton('Share', () => openFileShare(item)),
-        fileButton('Delete', () => changeFile(item, 'trash', 'File moved to Trash.'))
-      );
-    }
-    row.append(info, actions);
-    list.append(row);
-  }
-  if (!list.childElementCount) {
+  list.replaceChildren(...folders.map(item=>fileRow(item,true)),...files.map(item=>fileRow(item,false)));
+  const count=folders.length+files.length;
+  fileEl('filesColumns').hidden=!count||fileLayout==='grid';
+  fileEl('filesCount').textContent=count+' '+(count===1?'item':'items');
+  for(const button of document.querySelectorAll('[data-file-layout]'))button.setAttribute('aria-pressed',String(button.dataset.fileLayout===fileLayout));
+  if(!count){
     const empty=document.createElement('div');
     empty.className='workspace-files-empty';
     const heading=document.createElement('strong');
     heading.textContent=search?'No matching files.':fileView==='mine'?'No files yet.':fileView==='shared'?'No files shared with you yet.':'Trash is empty.';
     empty.append(heading);
-    if (!search && fileView==='mine') empty.append(paragraph('Upload files or create a new folder to get started.'));
+    if(!search&&fileView==='mine')empty.append(paragraph('Upload files or create a new folder to get started.'));
     list.append(empty);
   }
 }
+for(const button of document.querySelectorAll('[data-file-layout]')){
+  button.onclick=()=>{
+    fileLayout=button.dataset.fileLayout;
+    try{if(current)localStorage.setItem('nhih-files-layout:'+current.id,fileLayout);}catch{}
+    renderPersonalFiles();
+  };
+}
+fileEl('sortFiles').onchange=renderPersonalFiles;
 
 for (const button of document.querySelectorAll('[data-file-view]')) {
   button.onclick = () => {
     fileView = button.dataset.fileView;
     activeFolder = '';
+    resetInlineFile();
     fileEl('searchFiles').value = '';
     for (const tab of document.querySelectorAll('[data-file-view]')) tab.setAttribute('aria-current', String(tab === button));
     renderPersonalFiles();
@@ -190,42 +289,49 @@ previewDialog.addEventListener('close', () => {
   fileEl('filePreviewContent').replaceChildren();
   fileEl('filePreviewNav').hidden = true;
 });
+function renderFilePreview(item,data,content,nav) {
+  content.replaceChildren();
+  nav.replaceChildren();
+  nav.hidden=true;
+  if(data.kind==='text'){
+    const text=document.createElement('pre');
+    text.textContent=data.text;
+    if(data.office)content.append(paragraph('Text and cell values preview. Download to see the original layout.'));
+    content.append(text);
+    if(data.truncated)content.append(paragraph('Preview truncated. Download to see the full file.'));
+    return;
+  }
+  const image=document.createElement('img');
+  const pageLabel=document.createElement('span');
+  pageLabel.setAttribute('aria-live','polite');
+  let page=0;
+  const prev=fileButton('Previous',()=>{if(page>0){page--;display();}});
+  const next=fileButton('Next',()=>{if(page<data.pages.length-1){page++;display();}});
+  function display(){
+    image.src=data.pages[page];
+    image.alt=item.name+' · Page '+(page+1);
+    pageLabel.textContent='Page '+(page+1)+' of '+data.pages.length;
+    prev.disabled=page===0;
+    next.disabled=page===data.pages.length-1;
+  }
+  nav.append(prev,pageLabel,next);
+  nav.hidden=data.pages.length<2;
+  content.append(image);
+  display();
+}
 async function openFilePreview(item) {
-  const current = ++previewRequest;
-  const content = fileEl('filePreviewContent');
-  const nav = fileEl('filePreviewNav');
-  fileEl('filePreviewTitle').textContent = item.name;
+  const current=++previewRequest;
+  const content=fileEl('filePreviewContent');
+  const nav=fileEl('filePreviewNav');
+  fileEl('filePreviewTitle').textContent=item.name;
   content.replaceChildren(paragraph('Loading preview…'));
-  nav.hidden = true;
+  nav.hidden=true;
   previewDialog.showModal();
   try {
-    const data = await fileRequest(item.id + '/preview');
-    if (!previewDialog.open || current !== previewRequest) return;
-    content.replaceChildren();
-    if (data.kind === 'text') {
-      const text = document.createElement('pre');
-      text.textContent = data.text;
-      if (data.office) content.append(paragraph('Text and cell values preview. Download to see the original layout.'));
-      content.append(text);
-      if (data.truncated) content.append(paragraph('Preview truncated. Download to see the full file.'));
-    } else {
-      const image = document.createElement('img');
-      let page = 0;
-      const display = () => {
-        image.src = data.pages[page];
-        image.alt = item.name + ' · Page ' + (page+1);
-        fileEl('filePreviewPage').textContent = 'Page ' + (page+1) + ' of ' + data.pages.length;
-        fileEl('filePreviewPrev').disabled = page === 0;
-        fileEl('filePreviewNext').disabled = page === data.pages.length-1;
-      };
-      fileEl('filePreviewPrev').onclick = () => { if (page>0) { page--; display(); } };
-      fileEl('filePreviewNext').onclick = () => { if (page<data.pages.length-1) { page++; display(); } };
-      nav.hidden = data.pages.length < 2;
-      content.append(image);
-      display();
-    }
-  } catch (error) {
-    if (previewDialog.open && current === previewRequest) content.replaceChildren(paragraph(error.message));
+    const data=await fileRequest(item.id+'/preview');
+    if(previewDialog.open&&current===previewRequest)renderFilePreview(item,data,content,nav);
+  } catch(error) {
+    if(previewDialog.open&&current===previewRequest)content.replaceChildren(paragraph(error.message));
   }
 }
 
