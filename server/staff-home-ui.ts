@@ -117,8 +117,8 @@ function showStaffMessages(account) {
 staffEl('homeOpenSessions').onclick=() => staffPanel('liveSessionsPanel');
 staffEl('homeOpenMessages').onclick=() => showStaffMessages();
 staffEl('openUnreadMessages').onclick=() => showStaffMessages();
-staffEl('profileMenuLink').onclick=() => staffPanel('staffProfile');
-staffEl('settingsMenuLink').onclick=() => staffPanel('staffSettings');
+staffEl('profileMenuLink').onclick=() => {staffPanel('staffProfile');showProfileSection('profileDetails');};
+staffEl('settingsMenuLink').onclick=() => {staffPanel('staffProfile');showProfileSection('profileSecurity');};
 staffEl('menuLogout').onclick=() => staffEl('logout').click();
 staffEl('sidebarToggle').onclick=() => {
   const next=staffEl('sidebarToggle').getAttribute('aria-expanded')!=='true';

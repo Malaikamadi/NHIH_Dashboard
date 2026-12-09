@@ -32,6 +32,7 @@ import * as power from './power'
 import * as staff from './staff'
 import * as accounts from './account-auth'
 import { registerStaffAnnouncements } from './staff-announcements'
+import { registerStaffAccountProfile } from './staff-account-profile'
 import * as chat from './direct-messages'
 import * as activation from './staff-activation'
 import { getPostgresPool } from './postgres'
@@ -457,7 +458,7 @@ api.post('/notification-ack', async (c) => {
 // Preview only: never enable before isolated security tests.
 function staffPageHeaders(c: Context) {
   c.header('Referrer-Policy','no-referrer')
-  c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+  c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 }
 for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
   api.get(path,c=>{
@@ -485,7 +486,7 @@ api.post('/account/activate', async c => {
   return c.json(await activation.activate(body.token,body.username,body.password))
 })
 api.post('/account/login',async c=>{
-  const body=await readBody(c,z.object({username:z.string().trim().min(3).max(100),password:z.string().min(1).max(1024)}).strict())
+  const body=await readBody(c,z.object({username:z.string().trim().min(3).max(254),password:z.string().min(1).max(1024)}).strict())
   const now=Date.now()
   for(const [key,value] of loginAttempts) if(value.until<=now) loginAttempts.delete(key)
   const key=body.username.toLowerCase()
@@ -567,6 +568,7 @@ api.post('/account/logout',async c=>{
   return c.json({ok:true})
 })
 registerStaffAnnouncements(api)
+registerStaffAccountProfile(api)
 api.get('/connect/overview',async c=>c.json(await chat.overview(getCookie(c,'nhih_session')??'')))
 api.get('/connect/directory',async c=>c.json(await chat.directory(getCookie(c,'nhih_session')??'')))
 api.get('/connect/messages/:peer',async c=>c.json(await chat.history(getCookie(c,'nhih_session')??'',c.req.param('peer'),c.req.query('before'))))
