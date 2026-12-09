@@ -162,7 +162,7 @@ body.workspace main {max-width:1540px;min-height:100dvh;margin:0 auto;padding:0;
 body.workspace main > header {display:none;}
 body.workspace #status:not(:empty) {padding-inline:20px;}
 .workspace #profile:not([hidden]) {
-  min-height:100dvh;grid-template-columns:minmax(205px,25%) minmax(0,1fr);
+  grid-template-columns:minmax(205px,25%) minmax(0,1fr);
   grid-template-areas:"identity identity" "nav content" "logout content";
   gap:0;grid-template-rows:auto 1fr auto;
 }
@@ -189,7 +189,10 @@ body.workspace #status:not(:empty) {padding-inline:20px;}
 .workspace .workspace-nav button {background:transparent;color:var(--connect-ink);font-size:.94rem;min-height:44px;}
 .workspace .workspace-nav button[aria-current=true] {background:#d3eee7;color:#12574a;}
 .workspace #logout {margin:12px;color:var(--connect-ink);background:transparent;border-color:var(--connect-line);}
-.workspace .connect-content {border-inline-start:1px solid var(--connect-line);min-height:100%;}
+.workspace .connect-content {
+  display:block;align-self:stretch;min-height:0;overflow:auto;overscroll-behavior-y:contain;
+  border-inline-start:1px solid var(--connect-line);
+}
 .workspace .workspace-panels .tile {background:none;border:0;border-radius:0;padding:clamp(14px,2.3vw,32px);}
 .workspace .workspace-panels dl > div,.workspace .work-list details,.workspace .work-list > div,
 .workspace #workingSession,.workspace #chat,.workspace .chatlist,.workspace #filePreviewContent pre {
@@ -234,12 +237,13 @@ body.workspace #status:not(:empty) {padding-inline:20px;}
 /* Persistent signed-in navigation and workspace activity. */
 .workspace #profile:not([hidden]) {
   --staff-header-height:64px;
+  height:100dvh;
   grid-template-columns:minmax(208px,240px) minmax(0,1fr);
   grid-template-areas:"identity identity" "nav content";
-  grid-template-rows:var(--staff-header-height) 1fr;
+  grid-template-rows:var(--staff-header-height) minmax(0,1fr);
 }
 .workspace .connect-identity {
-  position:sticky;top:0;z-index:10;min-height:var(--staff-header-height);
+  position:relative;z-index:10;min-height:var(--staff-header-height);
   padding:7px clamp(12px,2.5vw,28px);flex-wrap:nowrap;
 }
 .staff-brand,.staff-header-actions,.staff-dropdown summary {display:flex;gap:10px;align-items:center;min-width:0;}
@@ -269,7 +273,7 @@ body.workspace #status:not(:empty) {padding-inline:20px;}
 #messagesBadge {margin-inline-start:auto;}
 #sidebarToggle {display:none;}
 #staffSidebar {
-  grid-area:nav;position:sticky;top:var(--staff-header-height);height:calc(100dvh - var(--staff-header-height));
+  grid-area:nav;align-self:stretch;min-height:0;
   display:flex;flex-direction:column;min-width:0;
 }
 .workspace #staffSidebar .workspace-nav {display:grid;overflow-y:auto;overscroll-behavior:contain;min-height:0;}
@@ -284,7 +288,7 @@ body.workspace #status:not(:empty) {padding-inline:20px;}
 .staff-preference input {width:auto;}
 #announcementsList details p {white-space:pre-wrap;}
 @media(max-width:760px) {
-  .workspace #profile:not([hidden]) {grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "content";grid-template-rows:var(--staff-header-height) 1fr;}
+  .workspace #profile:not([hidden]) {grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "content";grid-template-rows:var(--staff-header-height) minmax(0,1fr);}
   .workspace #sidebarToggle {display:grid;place-items:center;flex:none;width:36px;height:38px;margin:0;padding:0;background:#1d434a;border-color:#3a555a;}
   #staffSidebar {
     display:none;position:fixed;inset:var(--staff-header-height) auto 0 0;z-index:9;
@@ -534,9 +538,10 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
  .workspace.sidebar-collapsed #staffSidebar :is(.workspace-nav,#logout){visibility:hidden;}
  .workspace.sidebar-collapsed #desktopSidebarToggle{margin-inline:7px;}
 }
+.workspace .workspace-panels:has(> #messagesPanel:not([hidden])) {height:100%;}
 .workspace #messagesPanel:not([hidden]) {
  display:flex;flex-direction:column;box-sizing:border-box;
- height:calc(100dvh - var(--staff-header-height,64px));min-height:530px;
+ height:100%;min-height:530px;
 }
 .workspace #messagesPanel #chat:not([hidden]),.workspace #messagesPanel .chatlayout {flex:1;min-height:0;display:grid;}
 .workspace #messagesPanel .chatlayout {height:100%;grid-template-rows:minmax(0,1fr);}

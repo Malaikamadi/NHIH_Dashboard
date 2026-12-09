@@ -25,7 +25,7 @@ ${googleWorkspaceStyles}
       <div class="staff-dropdown-menu"><div class="staff-mobile-identity"><strong id="mobileStaffName"></strong><p id="mobileStaffRole"></p></div><button id="profileMenuLink" type="button">Profile information</button><button id="settingsMenuLink" type="button">Account settings</button><button id="menuLogout" type="button">Sign out</button></div>
     </details>
   </div>
-</header><aside id="staffSidebar"><button type="button" id="desktopSidebarToggle" aria-expanded="true" aria-label="Collapse sidebar" aria-controls="staffSidebar" title="Collapse sidebar">‹</button><nav class="workspace-nav" aria-label="Staff workspace"><span class="connect-nav-label">Workspace</span><button type="button" data-panel="personal" aria-current="true">${staffIcon('workspace')}My Workspace</button><button type="button" data-panel="teamPanel">${staffIcon('team')}Team Workspace</button><button type="button" data-panel="liveSessionsPanel">${staffIcon('live')}Live Sessions</button><button type="button" data-panel="messagesPanel">${staffIcon('messages')}Messages<span id="messagesBadge" class="staff-badge" hidden></span></button><button type="button" data-panel="filesPanel">${staffIcon('files')}Files</button><span class="connect-nav-label connect-account-label">Account</span><button type="button" data-panel="staffProfile">${staffIcon('settings')}Settings</button><button type="button" data-panel="groupManagement" hidden>${staffIcon('team')}Group Management</button><button type="button" data-panel="admin" hidden>${staffIcon('settings')}Hub Management</button></nav><button id="logout" type="button">${staffIcon('logout')}Sign out</button></aside><div class="connect-content"><div class="tiles workspace-panels"><article class="tile" id="personal">
+</header><aside id="staffSidebar"><button type="button" id="desktopSidebarToggle" aria-expanded="true" aria-label="Collapse sidebar" aria-controls="staffSidebar" title="Collapse sidebar">‹</button><nav class="workspace-nav" aria-label="Staff workspace"><span class="connect-nav-label">Workspace</span><button type="button" data-panel="personal" aria-current="true">${staffIcon('workspace')}My Workspace</button><button type="button" data-panel="teamPanel">${staffIcon('team')}Team Workspace</button><button type="button" data-panel="liveSessionsPanel">${staffIcon('live')}Live Sessions</button><button type="button" data-panel="messagesPanel">${staffIcon('messages')}Messages<span id="messagesBadge" class="staff-badge" hidden></span></button><button type="button" data-panel="filesPanel">${staffIcon('files')}Files</button><span class="connect-nav-label connect-account-label">Account</span><button type="button" data-panel="staffProfile">${staffIcon('settings')}Settings</button><button type="button" data-panel="groupManagement" hidden>${staffIcon('team')}Group Management</button><button type="button" data-panel="admin" hidden>${staffIcon('settings')}Hub Management</button></nav><button id="logout" type="button">${staffIcon('logout')}Sign out</button></aside><div class="connect-content" id="workspaceContent" role="region" aria-label="Workspace content" tabindex="0"><div class="tiles workspace-panels"><article class="tile" id="personal">
 <div class="workspace-breadcrumb">Workspace <span aria-hidden="true">/</span> <strong>Overview</strong></div>
 <div class="workspace-welcome">
   <div><h2 id="workspaceWelcome">My Workspace</h2><p>Manage your tasks, team work, sessions and files.</p></div>
@@ -61,6 +61,7 @@ let pendingStaffPeer;
 const workspaceButtons = [...document.querySelectorAll('.workspace-nav button')];
 for (const button of workspaceButtons) {
   button.onclick = () => {
+    const changedPanel = button.getAttribute('aria-current') !== 'true';
     document.getElementById('staffProfileMenu').open = false;
     document.getElementById('staffNotifications').open = false;
     document.getElementById('staffSidebar').classList.remove('mobile-open');
@@ -70,6 +71,7 @@ for (const button of workspaceButtons) {
       document.getElementById(item.dataset.panel).hidden = !selected;
       item.setAttribute('aria-current', String(selected));
     }
+    if (changedPanel) document.getElementById('workspaceContent').scrollTop = 0;
     if (['personal','filesPanel'].includes(button.dataset.panel)) {
       document.getElementById(button.dataset.panel==='personal'?'workspaceFilesSlot':'dedicatedFilesSlot')
         .append(document.getElementById('personalFiles'));
