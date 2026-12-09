@@ -125,6 +125,23 @@ staffEl('sidebarToggle').onclick=() => {
   staffEl('sidebarToggle').setAttribute('aria-expanded',String(next));
   staffEl('staffSidebar').classList.toggle('mobile-open',next);
 };
+const desktopSidebarToggle=staffEl('desktopSidebarToggle');
+function setDesktopSidebar(collapsed) {
+  document.body.classList.toggle('sidebar-collapsed',collapsed);
+  desktopSidebarToggle.textContent=collapsed?'›':'‹';
+  desktopSidebarToggle.setAttribute('aria-expanded',String(!collapsed));
+  const label=collapsed?'Expand sidebar':'Collapse sidebar';
+  desktopSidebarToggle.title=label;
+  desktopSidebarToggle.setAttribute('aria-label',label);
+  staffEl('staffSidebar').querySelector('.workspace-nav').inert=collapsed && matchMedia('(min-width:761px)').matches;
+}
+try {setDesktopSidebar(localStorage.getItem('nhih-sidebar-collapsed')==='true');}catch {}
+desktopSidebarToggle.onclick=()=>{
+  const collapse=!document.body.classList.contains('sidebar-collapsed');
+  setDesktopSidebar(collapse);
+  try {localStorage.setItem('nhih-sidebar-collapsed',String(collapse));}catch {}
+};
+matchMedia('(min-width:761px)').addEventListener('change',()=>setDesktopSidebar(document.body.classList.contains('sidebar-collapsed')));
 for (const menu of [staffEl('staffProfileMenu'),staffEl('staffNotifications')]) {
   document.addEventListener('click',event => {
     if (!menu.contains(event.target)) menu.open=false;

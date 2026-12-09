@@ -1,6 +1,74 @@
 export const liveRoomAudioScript = String.raw`
 const liveMic = liveEl('liveMic');
 const liveAudio = liveEl('liveAudio');
+const liveScreenVideo=liveEl('liveScreenVideo');
+const liveShareScreen=liveEl('liveShareScreen');
+let liveScreen, screenPending=false, screenGeneration=0;
+function showLiveScreen(stream) {
+  liveScreenVideo.srcObject=stream;
+  liveScreenVideo.hidden=!stream;
+  if(stream)void liveScreenVideo.play().catch(()=>{});
+}
+function disconnectPresenterPeers(){
+  for(const [account,peer] of audioPeers)if(!peer.listening)closeAudioPeer(account);
+}
+function stopLiveScreen(notify=true) {
+  screenGeneration++;
+  const stream=liveScreen;
+  liveScreen=null;
+  stream?.getTracks().forEach(track=>track.stop());
+  showLiveScreen(null);
+  liveShareScreen.textContent='Share screen';
+  liveShareScreen.setAttribute('aria-pressed','false');
+  disconnectPresenterPeers();
+  if(notify&&liveGroup&&liveState?.controls){
+    const group=liveGroup;
+    void request(livePath(group,'screen-share'),{sharing:false})
+      .then(()=>refreshLive()).catch(error=>{if(group===liveGroup)liveAudioStatus(error.message);});
+  }
+}
+liveShareScreen.onclick=async()=>{
+  if(liveScreen)return stopLiveScreen();
+  const group=liveGroup;
+  if(!group||!liveState?.controls||screenPending)return;
+  if(!navigator.mediaDevices?.getDisplayMedia){
+    liveAudioStatus('Screen sharing requires a supported desktop browser.');
+    return;
+  }
+  const generation=++screenGeneration;
+  screenPending=true;
+  liveShareScreen.disabled=true;
+  let stream;
+  try {
+    stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+    if(generation!==screenGeneration||group!==liveGroup||!liveState?.controls){
+      stream.getTracks().forEach(track=>track.stop());
+      return;
+    }
+    await request(livePath(group,'screen-share'),{sharing:true});
+    if(generation!==screenGeneration||group!==liveGroup||!liveState?.controls){
+      stream.getTracks().forEach(track=>track.stop());
+      return;
+    }
+    const track=stream.getVideoTracks()[0];
+    if(!track || track.readyState==='ended'){
+      stream.getTracks().forEach(item=>item.stop());
+      stopLiveScreen();
+      return;
+    }
+    liveScreen=stream;
+    track.addEventListener('ended',()=>{if(liveScreen===stream)stopLiveScreen();});
+    liveShareScreen.textContent='Stop sharing';
+    liveShareScreen.setAttribute('aria-pressed','true');
+    showLiveScreen(stream);
+    disconnectPresenterPeers();
+    await refreshLive();
+    if(group===liveGroup&&liveState)void syncLiveAudio(liveState,group);
+  } catch(error){
+    stream?.getTracks().forEach(track=>track.stop());
+    if(group===liveGroup&&error.name!=='NotAllowedError')liveAudioStatus(error.message);
+  } finally {screenPending=false;liveShareScreen.disabled=false;}
+};
 const liveAudioStatus = message => { liveEl('liveAudioStatus').textContent = message; };
 const audioPeers = new Map();
 let microphone, microphonePending = false, audioConfig, audioBusy = false, microphoneGeneration = 0;
@@ -10,7 +78,7 @@ function closeAudioPeer(account) {
   if (!peer) return;
   audioPeers.delete(account);
   peer.pc.close();
-  if (peer.listening) liveAudio.srcObject = null;
+  if (peer.listening) {liveAudio.srcObject=null;showLiveScreen(null);}
 }
 
 function stopLiveAudio() {
@@ -18,7 +86,8 @@ function stopLiveAudio() {
   const stream = microphone;
   microphone = null;
   stream?.getTracks().forEach(track => track.stop());
-  for (const account of audioPeers.keys()) closeAudioPeer(account);
+  disconnectPresenterPeers();
+  if(!liveGroup)for (const account of audioPeers.keys()) closeAudioPeer(account);
   liveMic.textContent = 'Turn on microphone';
   liveMic.setAttribute('aria-pressed', 'false');
   liveAudioStatus('');
@@ -47,7 +116,7 @@ async function makeAudioPeer(group, account, connection, listening) {
     audioConfig = null;
     throw error;
   }));
-  if (group !== liveGroup || (listening ? liveState?.presenter !== account : !microphone)) return;
+  if (group !== liveGroup || (listening ? liveState?.presenter !== account : !microphone && !liveScreen)) return;
   closeAudioPeer(account);
   const pc = new RTCPeerConnection(config);
   const peer = { pc, connection, listening, disconnectedAt: 0, startedAt: Date.now() };
@@ -62,7 +131,12 @@ async function makeAudioPeer(group, account, connection, listening) {
   if (listening) {
     pc.ontrack = event => {
       if (audioPeers.get(account) !== peer) return;
-      liveAudio.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+      if(event.track.kind==='video'){
+        showLiveScreen(new MediaStream([event.track]));
+        event.track.addEventListener('ended',()=>{if(audioPeers.get(account)===peer)showLiveScreen(null);});
+        return;
+      }
+      liveAudio.srcObject = new MediaStream([event.track]);
       liveAudio.play().then(() => liveAudioStatus(''), () => liveAudioStatus('Press play to hear the presenter.'));
     };
   }
@@ -80,21 +154,24 @@ async function sendAudioDescription(group, account, peer, description) {
 async function syncLiveAudio(state, group) {
   liveMic.hidden = !state.controls || typeof RTCPeerConnection === 'undefined';
   liveAudio.hidden = state.controls || typeof RTCPeerConnection === 'undefined';
+  liveShareScreen.hidden=!state.controls || typeof RTCPeerConnection==='undefined';
+  if (!state.controls && liveScreen) stopLiveScreen(false);
   if (!state.controls && microphone) stopLiveAudio();
+  if (!state.controls && !state.screen_sharing && !liveScreenVideo.hidden) showLiveScreen(null);
   const participants = new Set(state.people.map(person => person.account));
   for (const [account, peer] of audioPeers) {
     if (!participants.has(account) || (peer.listening && account !== state.presenter)) closeAudioPeer(account);
     else if (!peer.listening && (
       peer.pc.connectionState === 'failed' ||
       (peer.disconnectedAt && Date.now() - peer.disconnectedAt > 5000) ||
-      (peer.pc.connectionState === 'new' && Date.now() - peer.startedAt > 30000)
+      (['new','connecting'].includes(peer.pc.connectionState) && Date.now() - peer.startedAt > 30000)
     )) closeAudioPeer(account);
   }
   if (audioBusy || typeof RTCPeerConnection === 'undefined') return;
   audioBusy = true;
   try {
     const signals = state.signals ?? [];
-    if (state.controls && microphone) {
+    if (state.controls && (microphone || liveScreen)) {
       for (const signal of signals) {
         const peer = audioPeers.get(signal.sender);
         if (signal.type === 'answer' && peer?.connection === signal.connection &&
@@ -107,11 +184,12 @@ async function syncLiveAudio(state, group) {
           const peer = await makeAudioPeer(group, account, crypto.randomUUID(), false);
           if (!peer) return;
           try {
-            for (const track of microphone.getAudioTracks()) peer.pc.addTrack(track, microphone);
+            if(microphone)for(const track of microphone.getAudioTracks())peer.pc.addTrack(track,microphone);
+            if(liveScreen)for(const track of liveScreen.getVideoTracks())peer.pc.addTrack(track,liveScreen);
             await sendAudioDescription(group, account, peer, await peer.pc.createOffer());
           } catch {
             if (audioPeers.get(account) === peer) closeAudioPeer(account);
-            if (group === liveGroup && microphone) liveAudioStatus('Could not connect presenter audio. Retrying…');
+            if (group === liveGroup && (microphone || liveScreen)) liveAudioStatus('Could not connect presenter audio. Retrying…');
           }
         }));
     } else if (!state.controls) {
@@ -150,6 +228,7 @@ liveMic.onclick = async () => {
       return;
     }
     microphone = stream;
+    disconnectPresenterPeers();
     stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
       if (microphone === stream) stopLiveAudio();
     }));
@@ -165,5 +244,5 @@ liveMic.onclick = async () => {
     liveMic.disabled = false;
   }
 };
-window.addEventListener('pagehide', stopLiveAudio);
+window.addEventListener('pagehide',()=>{stopLiveScreen(false);stopLiveAudio();});
 `
