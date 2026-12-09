@@ -627,4 +627,33 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
  #filesBrowser[data-layout=list] :is(.file-size,#filesColumns>:nth-child(3)) {display:none;}
  #filesBrowser[data-layout=grid] #filesList {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
+
+.team-page-heading {display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;}
+.team-page-heading > div:first-child {flex:1 1 230px;max-width:380px;}
+#teamPanel .team-page-heading h2 {margin:0;font-size:clamp(1.7rem,3vw,2.25rem);}
+#teamPanel .team-page-heading label {margin:8px 0 5px;}
+#teamPanel .team-actions button,#teamQueue button,#teamSession button {margin:0;width:auto;}
+#teamPanel :is(#showTask,#showDocument,#sessionTools button,#teamQueue button) {
+  background:var(--connect-paper);color:var(--connect-ink);border-color:var(--connect-line);
+}
+#teamPanel #sessionTools button[aria-pressed=true] {background:#164b42;color:white;border-color:#164b42;}
+#teamPanel #workingSession,.team-resources > *,#teamSession {
+  border:1px solid var(--connect-line);border-radius:14px;background:var(--connect-paper);padding:clamp(12px,2vw,22px);
+}
+#teamPanel #workingSession h3,.team-resources h3 {margin:0;font-size:1.1rem;}
+#sessionPurpose,#sessionFilter,#teamOverview,.team-queue-note {color:var(--connect-muted);}
+#sessionFilter {font-size:.875rem;margin:12px 0;}
+#workingSession th {background:var(--connect-bg,var(--connect-paper));}
+#workingSession table {min-width:570px;}
+#workingSession :is(td,th) {vertical-align:middle;}
+#teamQueue td:first-child {width:36%;overflow-wrap:anywhere;}
+#teamQueue p {margin:4px 0 0;font-size:.84rem;}
+#teamQueue button {white-space:nowrap;font-size:.88rem;padding:7px 10px;}
+.team-task-badge {display:inline-block;padding:4px 9px;border-radius:99px;background:#e5eef5;color:#174969;white-space:nowrap;}
+.team-task-badge[data-status="Blocked"] {background:#fbe5e6;color:#9a2030;}
+.team-task-badge[data-status="Done"] {background:#d9efe6;color:#155640;}
+.team-resources {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;align-items:start;}
+.team-resources summary {font-weight:700;cursor:pointer;}
+#teamSession {margin-top:14px;}
+#teamSession .live-session-row {margin:0;}
 `

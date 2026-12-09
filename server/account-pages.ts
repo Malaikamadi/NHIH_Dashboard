@@ -40,16 +40,18 @@ ${connectStyles}
 </section>
 <section class="workspace-card" id="workspaceFilesSlot">${personalFilesMarkup}</section>
 ${staffHomeMarkup}</article>
-<article class="tile" id="filesPanel" hidden><h2>Files</h2><div id="dedicatedFilesSlot"></div></article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><h2>Team Workspace</h2><p id="team"></p><label for="teamGroup">Functional group</label><select id="teamGroup"></select>
-<button type="button" id="openLiveSessions">Open Live Sessions</button><p id="teamStatus" role="status"></p><p id="teamOverview"></p>
-<section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
-<div id="sessionTools" class="team-actions"></div><p id="sessionFilter" role="status"></p></section>
-<details id="teamRoster" open hidden><summary id="rosterTitle">Team roster</summary><div id="rosterMembers" class="work-list"></div></details>
-<div class="team-actions"><button id="showTask" hidden>New task</button><button id="showDocument" hidden>Share document</button></div>
+<article class="tile" id="filesPanel" hidden><h2>Files</h2><div id="dedicatedFilesSlot"></div></article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><div class="team-page-heading"><div><h2>Team Workspace</h2><label for="teamGroup">Functional group</label><select id="teamGroup"></select></div>
+<div class="team-actions"><button id="showTask" type="button" hidden>New task</button><button id="showDocument" type="button" hidden>Share document</button><button type="button" id="openLiveSessions">Live sessions</button></div></div>
+<p id="team" hidden></p><p id="teamStatus" role="status"></p><p id="teamOverview"></p><section id="teamSession" aria-label="Upcoming or active live session" hidden></section>
 <form id="teamTaskForm" hidden><label for="taskTitle">Deliverable</label><input id="taskTitle" maxlength="200" required><label for="taskOwner">Assignee</label><select id="taskOwner" required></select><label for="taskDue">Due date</label><input id="taskDue" type="date" required><button>Create task</button></form>
 <form id="teamDocumentForm" hidden><label for="documentTitle">Document title</label><input id="documentTitle" maxlength="200" required><label for="documentUrl">HTTPS document link</label><input id="documentUrl" type="url" maxlength="2048" required><label for="documentTask">Related task</label><select id="documentTask"></select><button>Share link</button></form>
-<h3>Shared tasks</h3><div id="teamTasks" class="work-list"></div>
-<h3>Documents</h3><div id="teamDocuments" class="work-list"></div></article><article class="tile" id="liveSessionsPanel" hidden>${liveRoomMarkup}</article><article class="tile" id="groupManagement" hidden><h2>Functional group membership</h2><p>Import enabled staff accounts into All NHIH Staff so that tasks can be assigned before organizing functional groups.</p><button id="importStaffRoster" type="button">Import NHIH staff roster</button><h3>Staff roster</h3><label for="departmentFilter">Department group</label><select id="departmentFilter"><option value="">All departments</option></select><div class="connect-table" role="region" aria-label="Staff roster" tabindex="0"><table><thead><tr><th scope="col">Staff member</th><th scope="col">Department</th><th scope="col">Suggested group</th><th scope="col">Staff Access</th></tr></thead><tbody id="staffDepartmentRoster"></tbody></table></div><form id="groupMembershipForm"><label for="membershipGroup">Functional group</label><select id="membershipGroup" required></select><label for="membershipStaff">Staff account</label><select id="membershipStaff" required></select><button id="addGroupMember" disabled>Add to group</button></form><p id="membershipStatus" role="status"></p><h3>Group members</h3><ul id="membershipRoster"></ul></article><article class="tile" id="admin" hidden><h2>Hub Management</h2><p>Staff onboarding and account administration.</p><button id="openInvite" type="button">Invite Staff</button><form id="inviteForm" hidden><label for="inviteMember">Staff member</label><select id="inviteMember" required></select><label for="inviteEmail">Email</label><input id="inviteEmail" type="email" maxlength="254" required><label for="inviteGroup">Functional group</label><input id="inviteGroup" maxlength="100" required><button id="createInvite">Generate invitation link</button><label for="inviteLink" id="inviteLinkLabel" hidden>Copy and share this link privately</label><input id="inviteLink" readonly hidden><p id="inviteStatus" role="status"></p></form></article>${messagesMarkup}</div></div></section></main><script>
+<section id="workingSession" hidden><h3 id="sessionTitle">Working session</h3><p id="sessionPurpose"></p>
+<div id="sessionTools" class="team-actions" aria-label="Task filters"></div><p id="sessionFilter" role="status"></p>
+<div class="connect-table" role="region" aria-label="Team task queue" tabindex="0" hidden><table><thead><tr><th scope="col">Task</th><th scope="col">Owner</th><th scope="col">Due date</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead><tbody id="teamQueue"></tbody></table></div>
+<p id="teamQueueEmpty" hidden>No tasks match this filter.</p><div id="teamTasks" class="work-list"></div></section>
+<div id="teamResources" class="team-resources" hidden>
+<details id="teamRoster" open hidden><summary id="rosterTitle">Team roster</summary><div id="rosterMembers" class="work-list"></div></details>
+<section><h3>Shared documents</h3><div id="teamDocuments" class="work-list"></div></section></div></article><article class="tile" id="liveSessionsPanel" hidden>${liveRoomMarkup}</article><article class="tile" id="groupManagement" hidden><h2>Functional group membership</h2><p>Import enabled staff accounts into All NHIH Staff so that tasks can be assigned before organizing functional groups.</p><button id="importStaffRoster" type="button">Import NHIH staff roster</button><h3>Staff roster</h3><label for="departmentFilter">Department group</label><select id="departmentFilter"><option value="">All departments</option></select><div class="connect-table" role="region" aria-label="Staff roster" tabindex="0"><table><thead><tr><th scope="col">Staff member</th><th scope="col">Department</th><th scope="col">Suggested group</th><th scope="col">Staff Access</th></tr></thead><tbody id="staffDepartmentRoster"></tbody></table></div><form id="groupMembershipForm"><label for="membershipGroup">Functional group</label><select id="membershipGroup" required></select><label for="membershipStaff">Staff account</label><select id="membershipStaff" required></select><button id="addGroupMember" disabled>Add to group</button></form><p id="membershipStatus" role="status"></p><h3>Group members</h3><ul id="membershipRoster"></ul></article><article class="tile" id="admin" hidden><h2>Hub Management</h2><p>Staff onboarding and account administration.</p><button id="openInvite" type="button">Invite Staff</button><form id="inviteForm" hidden><label for="inviteMember">Staff member</label><select id="inviteMember" required></select><label for="inviteEmail">Email</label><input id="inviteEmail" type="email" maxlength="254" required><label for="inviteGroup">Functional group</label><input id="inviteGroup" maxlength="100" required><button id="createInvite">Generate invitation link</button><label for="inviteLink" id="inviteLinkLabel" hidden>Copy and share this link privately</label><input id="inviteLink" readonly hidden><p id="inviteStatus" role="status"></p></form></article>${messagesMarkup}</div></div></section></main><script>
 const activation=${activate};const isWorkspace=${workspacePage};const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit'),profile=document.getElementById('profile');async function request(path,body){const r=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(Error(r.status===500?'Service unavailable':data.error||'Request failed'),{status:r.status});return data}let current;function show(data){if(!isWorkspace){location.replace('/staff/workspace');return}current=data;document.querySelector('[data-panel=groupManagement]').hidden=!data.roles.includes('operations_manager');document.body.classList.add('workspace');document.getElementById('productName').textContent='NHIH Connect';document.getElementById('accessHeading').hidden=true;document.getElementById('accessIntro').hidden=true;document.getElementById('team').textContent=data.groups.join(', ');document.querySelector('[data-panel=admin]').hidden=!data.roles.includes('super_admin');document.getElementById('personalGroups').textContent=data.groups.join(', ')||'No group assigned';document.getElementById('team').textContent=data.groups.length?'Your functional groups: '+data.groups.join(', '):'No team assigned.';form.hidden=true;profile.hidden=false;document.getElementById('name').textContent=data.full_name;document.getElementById('role').textContent=data.job_title;document.getElementById('mobileStaffName').textContent=data.full_name;document.getElementById('mobileStaffRole').textContent=data.job_title;document.getElementById('workspaceWelcome').textContent='Welcome back, '+data.full_name;const groupList=document.getElementById('workspaceGroups');groupList.replaceChildren(...(data.groups.length?data.groups:['No group assigned']).map(group=>{const chip=document.createElement('span');chip.textContent=group;return chip}));document.getElementById('newAnnouncement').hidden=!data.roles.some(role=>['operations_manager','super_admin'].includes(role));status.textContent='';loadWorkspace();void loadStaffProfile()}if(activation&&!/^[A-Za-z0-9_-]{43}$/.test(token)){submit.disabled=true;status.textContent='Open a valid invitation link.'}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const username=document.getElementById('username').value.trim(),password=document.getElementById('password').value;if(activation){if(password!==document.getElementById('confirm').value)throw Error('Passwords do not match');await request('activate',{token,username,password});form.reset();form.hidden=true;status.textContent='Account activated. ';const a=document.createElement('a');a.href='/api/account/sign-in';a.textContent='Continue to sign in';status.append(a)}else{const account=await request('login',{username,password});try{const remember=document.getElementById('rememberLogin');if(remember?.checked)localStorage.setItem('nhih-staff-login',username);else localStorage.removeItem('nhih-staff-login')}catch{} show(account);form.reset()}}catch(e){status.textContent=e.message}finally{submit.disabled=false}};document.getElementById('logout').onclick=async()=>{try{await request('logout',{});location.replace('/api/account/sign-in')}catch(e){status.textContent=e.message}};
 
 let pendingStaffPeer;
@@ -99,6 +101,53 @@ const addTask = document.getElementById('showTask');
 const addDocument = document.getElementById('showDocument');
 let canAssign = false;
 let teamLoad = 0;
+let selectedTeamFilter = 'All tasks';
+
+function renderTeamQueue(container, tasks, today) {
+  const queue = document.getElementById('teamQueue');
+  const empty = document.getElementById('teamQueueEmpty');
+  queue.closest('.connect-table').hidden = !tasks.length;
+  empty.hidden = Boolean(tasks.length);
+  container.replaceChildren();
+  queue.replaceChildren();
+  const dateFormat = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', timeZone:'UTC'});
+  for (const task of [...tasks].sort((first, second) => first.due_on.localeCompare(second.due_on))) {
+    const row = queue.insertRow();
+    const title = document.createElement('strong');
+    title.textContent = task.title;
+    const titleCell = row.insertCell();
+    titleCell.append(title);
+    const latestUpdate = task.updates[0];
+    if (latestUpdate?.note) {
+      const note = paragraph(latestUpdate.note);
+      note.className = 'team-queue-note';
+      titleCell.append(note);
+    }
+    row.insertCell().textContent = task.owner;
+    const due = document.createElement('time');
+    due.dateTime = task.due_on;
+    due.textContent = dateFormat.format(new Date(task.due_on));
+    row.insertCell().append(due);
+    const badge = document.createElement('span');
+    badge.className = 'team-task-badge';
+    badge.dataset.status = task.status;
+    badge.textContent = task.status;
+    const statusCell = row.insertCell();
+    statusCell.append(badge);
+    if (task.status !== 'Done' && task.due_on < today) statusCell.append(paragraph('Overdue'));
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.textContent = task.status === 'Blocked' ? 'Record action' : 'Open task';
+    action.onclick = () => {
+      renderTasks(container, [task]);
+      const details = container.querySelector('details');
+      details.open = true;
+      details.querySelector('summary').focus();
+      details.scrollIntoView({block:'nearest'});
+    };
+    row.insertCell().append(action);
+  }
+}
 
 function renderWorkingSession(data, tasks) {
   const panel = document.getElementById('workingSession');
@@ -130,20 +179,23 @@ function renderWorkingSession(data, tasks) {
   document.getElementById('sessionTitle').textContent = name;
   document.getElementById('sessionPurpose').textContent = purpose;
   tools.replaceChildren();
-  for (const [title, filter] of [['All tasks', () => true], ...actions]) {
+  const filters = [['All tasks', () => true], ...actions];
+  if (!filters.some(([title]) => title === selectedTeamFilter)) selectedTeamFilter = 'All tasks';
+  for (const [title, filter] of filters) {
     const button = document.createElement('button');
     button.type = 'button';
     const matching = data.tasks.filter(filter);
     button.textContent = title + ' (' + matching.length + ')';
-    button.setAttribute('aria-pressed', String(title === 'All tasks'));
+    button.setAttribute('aria-pressed', String(title === selectedTeamFilter));
     button.onclick = () => {
       for (const control of tools.children) control.setAttribute('aria-pressed', String(control === button));
-      label.textContent = title + ' · ' + matching.length + ' shown';
-      renderTasks(tasks, matching);
+      selectedTeamFilter = title;
+      label.textContent = matching.length + ' tasks shown';
+      renderTeamQueue(tasks, matching, today);
     };
     tools.append(button);
   }
-  label.textContent = '';
+  tools.querySelector('[aria-pressed=true]').click();
   panel.hidden = false;
 }
 
@@ -325,21 +377,50 @@ async function loadWorkspace() {
   }
 }
 
+async function loadTeamSession(generation) {
+  const panel = document.getElementById('teamSession');
+  try {
+    const sessions = await request('live/sessions');
+    if (generation !== teamLoad) return;
+    const session = sessions.find(item => item.started_at) || sessions.find(item => item.scheduled_for);
+    if (!session) return;
+    const row = liveLobbyRow(session);
+    const button = row.querySelector('button') || document.createElement('button');
+    if (!button.parentNode) {
+      button.type = 'button';
+      button.textContent = 'Open live sessions';
+      row.append(button);
+    }
+    const open = button.onclick;
+    button.onclick = () => {
+      document.getElementById('openLiveSessions').click();
+      if (open) void open();
+    };
+    panel.replaceChildren(row);
+    panel.hidden = false;
+  } catch {
+    if (generation === teamLoad) panel.hidden = true;
+  }
+}
+
 async function loadTeam() {
   const generation = ++teamLoad;
   const group = teamGroup.value;
+  document.getElementById('teamSession').hidden = true;
   const docs = document.getElementById('teamDocuments');
   const tasks = document.getElementById('teamTasks');
   const overview = document.getElementById('teamOverview');
   addTask.hidden = addDocument.hidden = true;
   teamTaskForm.hidden = teamDocumentForm.hidden = true;
   document.getElementById('teamRoster').hidden = true;
+  document.getElementById('teamResources').hidden = true;
   document.getElementById('workingSession').hidden = true;
   docs.replaceChildren();
   tasks.replaceChildren();
   overview.textContent = '';
   teamStatus.textContent = group ? 'Loading team workspace…' : 'No functional group assigned.';
   if (!group) return;
+  void loadTeamSession(generation);
   try {
     const data = await request('workspace/' + group);
     if (generation !== teamLoad) return;
@@ -354,7 +435,7 @@ async function loadTeam() {
     setOptions(document.getElementById('documentTask'), [['', 'No related task'], ...data.tasks.map(task => [task.id, task.title])]);
     renderTeamRoster(data.members);
     renderWorkingSession(data, tasks);
-    renderTasks(tasks, data.tasks);
+    document.getElementById('teamResources').hidden = false;
     if (!data.documents.length) docs.append(paragraph('No documents shared yet.'));
     for (const doc of data.documents) {
       const row = document.createElement('div');
@@ -374,6 +455,7 @@ async function loadTeam() {
 }
 
 teamGroup.onchange = () => {
+  selectedTeamFilter = 'All tasks';
   teamTaskForm.reset();
   teamDocumentForm.reset();
   loadTeam();
