@@ -40,7 +40,7 @@ ${connectStyles}
 </section>
 <section class="workspace-card" id="workspaceFilesSlot">${personalFilesMarkup}</section>
 ${staffHomeMarkup}</article>
-<article class="tile" id="filesPanel" hidden><h2>Files</h2><div id="dedicatedFilesSlot"></div></article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><div class="team-page-heading"><div><h2>Team Workspace</h2><label for="teamGroup">Functional group</label><select id="teamGroup"></select></div>
+<article class="tile" id="filesPanel" hidden><div id="dedicatedFilesSlot"></div></article><article class="tile" id="staffProfile" hidden>${staffProfileMarkup}</article><article class="tile" id="teamPanel" hidden><div class="team-page-heading"><div><h2>Team Workspace</h2><label for="teamGroup">Functional group</label><select id="teamGroup"></select></div>
 <div class="team-actions"><button id="showTask" type="button" hidden>New task</button><button id="showDocument" type="button" hidden>Share document</button><button type="button" id="openLiveSessions">Live sessions</button></div></div>
 <p id="team" hidden></p><p id="teamStatus" role="status"></p><p id="teamOverview"></p><section id="teamSession" aria-label="Upcoming or active live session" hidden></section>
 <form id="teamTaskForm" hidden><label for="taskTitle">Deliverable</label><input id="taskTitle" maxlength="200" required><label for="taskOwner">Assignee</label><select id="taskOwner" required></select><label for="taskDue">Due date</label><input id="taskDue" type="date" required><button>Create task</button></form>
