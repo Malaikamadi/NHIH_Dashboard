@@ -1,3 +1,4 @@
+import { sendInvitationEmail } from './invitation-email'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
@@ -549,9 +550,11 @@ api.post('/account/invitations', async c => {
     memberId: z.string().trim().min(1).max(200),
     email: z.string().trim().email().max(254),
     group: z.string().trim().min(1).max(100),
+    emailInvitation: z.boolean().optional(),
   }).strict())
   const token = newSessionToken()
   const db = await getPostgresPool().connect()
+  let expiresAt: Date
   try {
     await db.query('BEGIN')
     const profile = await db.query('SELECT member_id FROM staff_profiles WHERE member_id=$1 AND active FOR UPDATE', [input.memberId])
@@ -575,13 +578,23 @@ api.post('/account/invitations', async c => {
       VALUES ($1,'staff_invite','invitation',$2)
     `, [actor.id, invitation.id])
     await db.query('COMMIT')
-    return c.json({ path: '/api/account/activation#' + token, expiresAt: invitation.expires_at }, 201)
+    expiresAt = invitation.expires_at
   } catch (error) {
     await db.query('ROLLBACK')
     throw error
   } finally {
     db.release()
   }
+  const path = '/api/account/activation#' + token
+  let emailSubmitted = false
+  if (input.emailInvitation) {
+    try {
+      emailSubmitted = await sendInvitationEmail(input.email, path, expiresAt)
+    } catch {
+      // Preserve the committed invitation and let the administrator copy its link.
+    }
+  }
+  return c.json({ path, expiresAt, emailSubmitted }, 201)
 })
 
 api.post('/account/logout',async c=>{

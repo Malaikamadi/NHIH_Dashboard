@@ -688,4 +688,10 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 .team-resources summary {font-weight:700;cursor:pointer;}
 #teamSession {margin-top:14px;}
 #teamSession .live-session-row {margin:0;}
+
+#inviteForm {background:var(--connect-paper);border:1px solid var(--connect-line);border-radius:14px;padding:clamp(16px,3vw,26px);margin-top:16px;}
+#inviteForm .invite-actions {justify-content:flex-end;margin-top:16px;}
+#inviteForm .invite-actions button,#copyInvite {width:auto;min-height:44px;margin:0;}
+#inviteResult {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;margin-top:16px;border:1px solid var(--connect-line);border-radius:10px;}
+#copyInvite {background:var(--connect-paper);color:var(--connect-ink);border-color:var(--connect-line);}
 `
