@@ -6,9 +6,15 @@ let dummy: Promise<string> | undefined
 export async function login(username: string,password: string) {
   if (!postgresActive()) throw new HttpError(503,'Accounts unavailable')
   const db=getPostgresPool()
-  const result=await db.query(`SELECT a.id,a.password_hash,a.enabled,p.active FROM auth_accounts a
-    JOIN staff_profiles p ON p.member_id=a.member_id WHERE lower(a.username)=lower($1)`,[username.trim()])
-  const a=result.rows[0]
+  const key=username.trim()
+  const result=key.includes('@') ? await db.query(`SELECT a.id,a.password_hash,a.enabled,p.active
+    FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
+    JOIN LATERAL (SELECT email FROM auth_invitations WHERE member_id=p.member_id AND consumed_at IS NOT NULL
+      ORDER BY consumed_at DESC LIMIT 1) invitation ON true
+    WHERE lower(invitation.email)=lower($1) AND a.enabled AND p.active LIMIT 2`,[key])
+    : await db.query(`SELECT a.id,a.password_hash,a.enabled,p.active FROM auth_accounts a
+      JOIN staff_profiles p ON p.member_id=a.member_id WHERE lower(a.username)=lower($1)`,[key])
+  const a=result.rows.length===1 ? result.rows[0] : undefined
   const hash=a?.password_hash ?? await (dummy ??=hashPassword(newSessionToken()))
   const valid=await verifyPassword(password,hash)
   if (!valid || !a?.enabled || !a.active) throw new HttpError(401,'Invalid credentials')

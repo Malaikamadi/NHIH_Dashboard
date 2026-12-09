@@ -23,7 +23,7 @@ try {
       return 0
     }
   }, presentationPage), 1, 'Staff Access must allow loading its own presentation pages')
-  await page.getByLabel('Username',{exact:true}).fill('nonexistent-preview-user')
+  await page.getByLabel('Username or Email',{exact:true}).fill('nonexistent-preview-user')
   await page.getByLabel('Password',{exact:true}).fill('InvalidPreviewPassword123')
   await page.getByRole('button',{name:'Sign in',exact:true}).click()
   await page.waitForFunction(()=>document.getElementById('status').textContent.length>0)
