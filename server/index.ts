@@ -5,6 +5,7 @@ import './env'
 import { app } from './app'
 import * as repo from './db'
 import { broadcast } from './hub'
+import { runClosingCheckout } from './closing-checkout'
 
 const PORT = Number(process.env.PORT ?? 8787)
 
@@ -26,6 +27,12 @@ setInterval(() => {
     if (next) broadcast(next)
   })
 }, 15000)
+
+function tickClosingCheckout() {
+  void runClosingCheckout().catch(error => console.error('Command Desk automatic checkout failed', error))
+}
+tickClosingCheckout()
+setInterval(tickClosingCheckout, 15000).unref()
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: '0.0.0.0' }, (info) => {
   console.log(`NHIH ops API on http://localhost:${info.port} (${repo.persistence()})`)
