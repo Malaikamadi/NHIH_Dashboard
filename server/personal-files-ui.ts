@@ -1,7 +1,7 @@
 export const personalFilesMarkup = `
 <section id="personalFiles" aria-labelledby="filesHeading">
-  <div class="files-toolbar">
-    <h3 id="filesHeading">Files</h3>
+  <div class="files-toolbar files-heading-bar">
+    <div class="files-title"><h2 id="filesHeading">Files</h2><p id="filesCount" aria-live="polite"></p></div>
     <div class="files-controls" id="fileCreateActions">
       <button type="button" class="files-secondary" id="newFolder">New folder</button>
       <button type="button" id="chooseFiles">Upload files</button>
@@ -9,23 +9,26 @@ export const personalFilesMarkup = `
         accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.heic">
     </div>
   </div>
-  <div class="files-browser-bar"><nav class="files-controls files-views" aria-label="File sections">
+  <nav class="files-controls files-views" aria-label="File sections">
     <button type="button" data-file-view="mine" aria-current="true">My Files</button>
     <button type="button" data-file-view="shared">Shared with Me</button>
     <button type="button" data-file-view="trash">Trash</button>
   </nav>
-  <div class="files-controls files-layout-options" role="group" aria-label="File display">
-    <button type="button" data-file-layout="grid" aria-pressed="false">Grid</button>
-    <button type="button" data-file-layout="list" aria-pressed="true">List</button>
-    <button type="button" data-file-layout="preview" aria-pressed="false">Preview</button>
-  </div></div>
-  <div class="files-toolbar">
+  <div class="files-browser-bar">
+    <input id="searchFiles" type="search" placeholder="Search files" aria-label="Search files">
+    <label class="files-sort" for="sortFiles">
+      <span>Sort by</span>
+      <select id="sortFiles"><option value="name">Name</option><option value="date">Date added</option><option value="size">Size</option></select>
+    </label>
+    <div class="files-controls files-layout-options" role="group" aria-label="File display">
+      <button type="button" data-file-layout="grid" aria-pressed="false">Grid</button>
+      <button type="button" data-file-layout="list" aria-pressed="true">List</button>
+      <button type="button" data-file-layout="preview" aria-pressed="false">Preview</button>
+    </div>
+  </div>
+  <div class="files-controls files-folder-location">
     <button type="button" class="files-secondary" id="fileRoot" hidden>Back to My Files</button>
     <strong id="fileLocation"></strong>
-    <div class="files-search-sort">
-      <input id="searchFiles" type="search" placeholder="Search files" aria-label="Search files">
-      <select id="sortFiles" aria-label="Sort files"><option value="name">Name</option><option value="date">Date added</option><option value="size">Size</option></select>
-    </div>
   </div>
   <p id="filesStatus" role="status"></p>
   <div id="filesBrowser">
@@ -39,7 +42,6 @@ export const personalFilesMarkup = `
       <nav id="inlineFilePages" class="files-controls" aria-label="Preview pages" hidden></nav>
     </aside>
   </div>
-  <p id="filesCount" aria-live="polite"></p>
   <dialog id="filePreviewDialog" aria-labelledby="filePreviewTitle">
     <div class="files-toolbar"><h3 id="filePreviewTitle"></h3><button type="button" id="closeFilePreview">Close preview</button></div>
     <div id="filePreviewContent"></div>
@@ -183,11 +185,39 @@ function fileRow(item,folder) {
     download.href='/api/account/personal-files/'+encodeURIComponent(item.id)+'/download';
     download.textContent='Download';
     download.setAttribute('aria-label','Download '+item.name);
-    actions.append(fileButton('Preview',activate),download);
-    if(fileView==='mine')actions.append(
+    const preview=fileButton('Preview',activate);
+    const extras=[download];
+    if(fileView==='mine')extras.push(
       fileButton('Share',()=>openFileShare(item)),
       fileButton('Delete',()=>changeFile(item,'trash','File moved to Trash.'))
     );
+    actions.append(preview);
+    if(fileLayout==='grid'){
+      const more=document.createElement('details');
+      more.className='file-more';
+      const toggle=document.createElement('summary');
+      toggle.textContent='···';
+      toggle.setAttribute('aria-label','More actions for '+item.name);
+      const menu=document.createElement('div');
+      menu.className='file-more-actions';
+      menu.append(...extras);
+      more.append(toggle,menu);
+      more.addEventListener('focusout',event=>{
+        if(!more.contains(event.relatedTarget))more.open=false;
+      });
+      more.addEventListener('keydown',event=>{
+        if(event.key==='Escape'&&more.open){
+          event.preventDefault();
+          more.open=false;
+          toggle.focus();
+        }
+      });
+      menu.addEventListener('click',()=>{
+        more.open=false;
+        if(document.activeElement===document.body)toggle.focus();
+      });
+      actions.append(more);
+    } else actions.append(...extras);
   }
   row.append(info,type,size,date,actions);
   return row;
