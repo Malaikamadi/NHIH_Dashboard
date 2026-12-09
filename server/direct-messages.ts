@@ -22,7 +22,13 @@ export async function directory(token: string) {
   return (await getPostgresPool().query(
     `SELECT a.id,p.full_name,p.job_title,
        (SELECT count(*)::int FROM direct_messages m WHERE m.sender_id=a.id AND m.recipient_id=$1 AND m.read_at IS NULL) AS unread
+     , latest.excerpt,latest.created_at AS last_message_at
      FROM auth_accounts a JOIN staff_profiles p ON p.member_id=a.member_id
+     LEFT JOIN LATERAL (
+       SELECT left(m.body,100) AS excerpt,m.created_at FROM direct_messages m
+       WHERE (m.sender_id=$1 AND m.recipient_id=a.id) OR (m.sender_id=a.id AND m.recipient_id=$1)
+       ORDER BY m.id DESC LIMIT 1
+     ) latest ON true
      WHERE a.enabled AND p.active AND a.id<>$1 ORDER BY p.full_name,a.id`, [self])).rows
 }
 export async function overview(token: string) {
