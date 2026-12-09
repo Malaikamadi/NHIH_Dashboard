@@ -468,9 +468,13 @@ api.post('/notification-ack', async (c) => {
 
 
 // Preview only: never enable before isolated security tests.
-function staffPageHeaders(c: Context) {
+function staffPageHeaders(c: Context, googleEnabled = false) {
   c.header('Referrer-Policy','no-referrer')
-  c.header('Content-Security-Policy',"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+  const googleScripts = googleEnabled ? ' https://accounts.google.com https://apis.google.com https://www.gstatic.com' : ''
+  const googleConnections = googleEnabled ? ' https://accounts.google.com https://gmail.googleapis.com https://www.googleapis.com' : ''
+  const googleFrames = googleEnabled ? 'https://accounts.google.com https://docs.google.com https://drive.google.com' : "'none'"
+  const googleStyles = googleEnabled ? ' https://accounts.google.com' : ''
+  c.header('Content-Security-Policy', `default-src 'none'; script-src 'unsafe-inline'${googleScripts}; style-src 'unsafe-inline'${googleStyles}; connect-src 'self'${googleConnections}; frame-src ${googleFrames}; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`)
 }
 for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
   api.get(path,c=>{
@@ -486,7 +490,13 @@ api.get('/staff/workspace',async c => {
     if (error instanceof HttpError && error.status === 401) return c.redirect('/api/account/sign-in')
     throw error
   }
-  return c.html(accountPage(false,true))
+  const googleConfig = {
+    clientId: process.env.NHIH_GOOGLE_CLIENT_ID || '',
+    pickerKey: process.env.NHIH_GOOGLE_PICKER_KEY || '',
+    projectNumber: process.env.NHIH_GOOGLE_PROJECT_NUMBER || '',
+  }
+  staffPageHeaders(c, Boolean(googleConfig.clientId))
+  return c.html(accountPage(false,true,googleConfig))
 })
 const loginAttempts = new Map<string,{count:number,until:number}>()
 api.post('/account/activate', async c => {
