@@ -32,6 +32,7 @@ import {
 import * as power from './power'
 import * as staff from './staff'
 import * as accounts from './account-auth'
+import { registerHubFeed } from './hub-feed'
 import { registerStaffAnnouncements } from './staff-announcements'
 import { registerStaffAccountProfile } from './staff-account-profile'
 import * as chat from './direct-messages'
@@ -603,6 +604,7 @@ api.post('/account/logout',async c=>{
   return c.json({ok:true})
 })
 registerStaffAnnouncements(api)
+registerHubFeed(api)
 registerStaffAccountProfile(api, refreshStaffRoster)
 api.get('/connect/overview',async c=>c.json(await chat.overview(getCookie(c,'nhih_session')??'')))
 api.get('/connect/directory',async c=>c.json(await chat.directory(getCookie(c,'nhih_session')??'')))
