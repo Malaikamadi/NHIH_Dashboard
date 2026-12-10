@@ -70,7 +70,7 @@ export const liveRoomMarkup = `
   <section class="live-lobby-card live-current-card"><h4>My active session</h4><div id="liveMySession"></div></section>
   </div>
   <div class="live-lobby-column"><section class="live-lobby-card">
-    <div class="live-header"><h4>Available sessions</h4><button type="button" id="liveRefreshList">Refresh</button></div>
+    <div class="live-header"><h4>Available sessions</h4><button type="button" id="liveEndAll" hidden>End all live sessions</button><button type="button" id="liveRefreshList">Refresh</button></div>
     <div id="liveSessions"></div>
   </section>
   <section class="live-lobby-card">
@@ -87,8 +87,8 @@ export const liveRoomMarkup = `
     <input id="liveCodeDisplay" readonly aria-label="Shareable session code">
     <button type="button" id="liveCopyCode">Copy code</button>
     <button type="button" id="liveReclaim" hidden>Take back presenting</button>
-    <button type="button" id="liveEnd">End session</button>
   </div>
+  <button type="button" id="liveEnd" hidden>End session</button>
 </div>
 <div class="live-layout"><div>
 <div class="live-presentation" id="livePresentation">
@@ -145,6 +145,7 @@ async function refreshLive() {
     liveStatus('');
     liveEl('liveSessionName').textContent = state.session_name;
     liveEl('liveHostControls').hidden = !state.host;
+    liveEl('liveEnd').hidden = !state.can_end;
     liveEl('liveReclaim').hidden = state.controls;
     liveEl('liveCodeDisplay').value = state.code || '';
     liveEl('liveTitle').textContent = state.name || 'Shared presentation';
@@ -250,6 +251,7 @@ async function joinLive(session, code) {
     inviteStaff = [];
     liveEl('liveInviteStatus').textContent = '';
     liveEl('liveHostControls').hidden = true;
+    liveEl('liveEnd').hidden = true;
     liveEl('liveSessionName').textContent = '';
     liveEl('liveFullscreen').disabled = true;
     liveEl('liveStage').replaceChildren();
@@ -296,7 +298,9 @@ function liveLobbyRow(session, own=false) {
     (session.code?' · Code: '+session.code:'')),paragraph((session.started_at?
     session.participants+' '+(session.participants===1?'participant':'participants')+' · ':'')+timing));
   row.append(meta);
-  if(session.started_at||session.host){
+  const actions=document.createElement('div');
+  actions.className='live-toolbar';
+  if((session.started_at&&session.can_join)||(!session.started_at&&session.host)){
     const button=document.createElement('button');
     button.type='button';
     button.textContent=session.started_at?(own?'Open session':'Join'):'Go live';
@@ -309,8 +313,17 @@ function liveLobbyRow(session, own=false) {
       }catch(error){liveStatus(error.message);}
       finally{button.disabled=false;}
     };
-    row.append(button);
+    actions.append(button);
   }
+  if(session.can_end){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='End session';
+    button.setAttribute('aria-label','End session: '+session.session_name);
+    button.onclick=()=>endLiveSession(session.id,session.session_name,button);
+    actions.append(button);
+  }
+  if(actions.childElementCount)row.append(actions);
   return row;
 }
 async function loadLiveSessions() {
@@ -323,6 +336,7 @@ async function loadLiveSessions() {
     if(signature===liveLobbySignature)return;
     liveLobbySignature=signature;
     const active=sessions.filter(session=>session.started_at);
+    liveEl('liveEndAll').hidden=!active.some(session=>session.can_end_all);
     liveEl('liveActiveCount').textContent=active.length;
     liveEl('liveParticipantCount').textContent=active.reduce((sum,session)=>sum+session.participants,0);
     liveEl('liveTotalCount').textContent=history.total;
@@ -379,13 +393,32 @@ liveEl('liveCodeForm').onsubmit = async event => {
   finally { event.submitter.disabled = false; }
 };
 liveEl('liveReclaim').onclick = () => liveAction('reclaim',{});
-liveEl('liveEnd').onclick = async () => {
-  if (!liveGroup || !liveState?.host || !window.confirm('End this session for everyone?')) return;
+async function endLiveSession(session, name, button) {
+  if (button.disabled || !window.confirm('End “' + name + '” for everyone?')) return;
+  button.disabled = true;
   try {
-    await request(livePath(liveGroup,'end'),{});
-    await leaveLive();
+    await request(livePath(session,'end'),{});
+    if (liveGroup === session) await leaveLive();
+    else await loadLiveSessions();
     liveStatus('Session ended.');
   } catch (error) { liveStatus(error.message); }
+  finally { button.disabled = false; }
+}
+liveEl('liveEnd').onclick = event => {
+  if (liveGroup && liveState?.can_end) {
+    void endLiveSession(liveGroup,liveState.session_name,event.currentTarget);
+  }
+};
+liveEl('liveEndAll').onclick = async event => {
+  const button=event.currentTarget;
+  if (button.disabled || !window.confirm('End every live session for all participants?')) return;
+  button.disabled=true;
+  try {
+    const result=await request(lobbyPath('sessions/end-all'),{});
+    await loadLiveSessions();
+    liveStatus(result.ended+' '+(result.ended===1?'session ended.':'sessions ended.'));
+  } catch(error){liveStatus(error.message);}
+  finally{button.disabled=false;}
 };
 liveEl('liveCopyCode').onclick = async () => {
   const field = liveEl('liveCodeDisplay');

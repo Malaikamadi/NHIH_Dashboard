@@ -128,37 +128,50 @@ export function registerLiveRoom(api: Hono) {
   async function staffAccess(c: Context) {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     await ensureSessions()
-    return { db:getPostgresPool(), actor:actor.id }
+    return { db:getPostgresPool(), actor:actor.id, canModerate:actor.roles.includes('operations_manager') }
   }
 
   async function access(c: Context) {
-    const {db,actor} = await staffAccess(c)
+    const {db,actor,canModerate} = await staffAccess(c)
     const room = z.string().uuid().safeParse(c.req.param('session'))
     if (!room.success) throw new HttpError(404,'Session unavailable')
     const result = await db.query(`SELECT 1 FROM live_rooms
       WHERE id=$1 AND started_at IS NOT NULL AND ended_at IS NULL`,[room.data])
     if (!result.rowCount) throw new HttpError(409,'This session has not started or has ended')
-    return {db,room:room.data,actor}
+    return {db,room:room.data,actor,canModerate}
   }
 
   api.use(lobby + '/*', async (c,next) => { c.header('Cache-Control','private, no-store'); await next() })
 
   api.get(lobby + '/sessions', async c => {
-    const {db,actor} = await staffAccess(c)
+    const {db,actor,canModerate} = await staffAccess(c)
     const result = await db.query(`SELECT r.id,r.session_name,r.scheduled_for,r.started_at,r.host_id=$1 AS host,
       CASE WHEN r.host_id=$1 THEN r.join_code END AS code,p.full_name AS host_name,
-      EXISTS(SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) AS invited,
-      EXISTS(SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1) AS joined,
+      access.invited,access.joined,visibility.can_join,
+      ($2 OR r.host_id=$1) AND r.started_at IS NOT NULL AS can_end,
+      $2::boolean AS can_end_all,
       (SELECT count(*)::int FROM live_attendance a JOIN auth_accounts u ON u.id=a.account
         JOIN staff_profiles s ON s.member_id=u.member_id
         WHERE a.room=r.id AND a.seen>now()-interval '30 seconds' AND u.enabled AND s.active) AS participants
       FROM live_rooms r JOIN auth_accounts a ON a.id=r.host_id
       JOIN staff_profiles p ON p.member_id=a.member_id
-      WHERE r.ended_at IS NULL AND (r.listed OR r.host_id=$1 OR EXISTS(
-        SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) OR EXISTS(
-        SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1))
-      ORDER BY (r.started_at IS NULL),COALESCE(r.scheduled_for,r.started_at),r.id`,[actor])
+      CROSS JOIN LATERAL (SELECT
+        EXISTS(SELECT 1 FROM live_invitations i WHERE i.room=r.id AND i.recipient=$1) AS invited,
+        EXISTS(SELECT 1 FROM live_session_visits v WHERE v.room=r.id AND v.account=$1) AS joined
+      ) access
+      CROSS JOIN LATERAL (SELECT r.listed OR r.host_id=$1 OR access.invited OR access.joined AS can_join) visibility
+      WHERE r.ended_at IS NULL AND (visibility.can_join OR ($2 AND r.started_at IS NOT NULL))
+      ORDER BY (r.started_at IS NULL),COALESCE(r.scheduled_for,r.started_at),r.id`,[actor,canModerate])
     return c.json(result.rows)
+  })
+
+  api.post(lobby + '/sessions/end-all', async c => {
+    const {db,canModerate} = await staffAccess(c)
+    if (!canModerate) throw new HttpError(403,'Operations Manager access required')
+    const {rows} = await db.query(`UPDATE live_rooms SET ended_at=now()
+      WHERE started_at IS NOT NULL AND ended_at IS NULL RETURNING id`)
+    for (const room of rows) audioSignals.delete(room.id)
+    return c.json({ended:rows.length})
   })
 
   api.get(lobby + '/history',async c => {
@@ -207,21 +220,27 @@ export function registerLiveRoom(api: Hono) {
     return c.json({id:session.id})
   })
 
-  for (const action of ['start','end'] as const) {
-    api.post(prefix + '/' + action, async c => {
-      const {db,actor} = await staffAccess(c)
-      const room = z.string().uuid().safeParse(c.req.param('session'))
-      if (!room.success) throw new HttpError(404,'Session unavailable')
-      const result = await db.query(`UPDATE live_rooms
-        SET started_at=CASE WHEN $3 THEN COALESCE(started_at,now()) ELSE started_at END,
-            ended_at=CASE WHEN $3 THEN NULL ELSE now() END
-        WHERE id=$1 AND host_id=$2 AND ended_at IS NULL RETURNING id`,
-        [room.data,actor,action==='start'])
-      if (!result.rowCount) throw new HttpError(403,'Only the host can start or end this session')
-      if (action==='end') audioSignals.delete(room.data)
-      return c.json(result.rows[0])
-    })
-  }
+  api.post(prefix + '/start', async c => {
+    const {db,actor} = await staffAccess(c)
+    const room = z.string().uuid().safeParse(c.req.param('session'))
+    if (!room.success) throw new HttpError(404,'Session unavailable')
+    const {rows:[started]} = await db.query(`UPDATE live_rooms SET started_at=COALESCE(started_at,now())
+      WHERE id=$1 AND host_id=$2 AND ended_at IS NULL RETURNING id`,[room.data,actor])
+    if (!started) throw new HttpError(403,'Only the host can start this session')
+    return c.json(started)
+  })
+
+  api.post(prefix + '/end', async c => {
+    const {db,actor,canModerate} = await staffAccess(c)
+    const room = z.string().uuid().safeParse(c.req.param('session'))
+    if (!room.success) throw new HttpError(404,'Session unavailable')
+    const {rows:[ended]} = await db.query(`UPDATE live_rooms SET ended_at=now()
+      WHERE id=$1 AND ended_at IS NULL AND (host_id=$2 OR ($3 AND started_at IS NOT NULL))
+      RETURNING id`,[room.data,actor,canModerate])
+    if (!ended) throw new HttpError(403,'This session is unavailable or you do not have permission to end it')
+    audioSignals.delete(room.data)
+    return c.json(ended)
+  })
 
   api.post(prefix + '/join', async c => {
     const {db,actor} = await staffAccess(c)
@@ -282,7 +301,7 @@ export function registerLiveRoom(api: Hono) {
   })
 
   api.post(prefix + '/state', async c => {
-    const { db, room: roomId, actor } = await access(c)
+    const { db, room: roomId, actor, canModerate } = await access(c)
     const result = await db.query(`WITH presence AS (
       UPDATE live_attendance a SET seen=now() FROM live_rooms r
       WHERE a.room=r.id AND r.id=$1 AND r.ended_at IS NULL AND a.account=$2 RETURNING a.room
@@ -309,7 +328,7 @@ export function registerLiveRoom(api: Hono) {
       signal.peer === actor && participants.has(signal.sender)
       && (signal.type === 'offer' ? signal.sender === room.presenter : actor === room.presenter),
     ).map(({ sender, connection, type, sdp }) => ({ sender, connection, type, sdp }))
-    return c.json({ ...room, people: people.rows, comments: comments.rows, signals })
+    return c.json({ ...room, can_end: room.host || canModerate, people: people.rows, comments: comments.rows, signals })
 
   })
 
