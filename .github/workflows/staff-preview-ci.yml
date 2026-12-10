@@ -46,6 +46,7 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "db/$schema.sql"
           done
       - run: npx tsx scripts/test-rbac-preview.ts
+      - run: npx tsx scripts/test-workspace-files.ts
       - run: npm audit --omit=dev --audit-level=high
       - name: Install browser test tooling
         run: |

@@ -27,7 +27,7 @@ export const personalFilesMarkup = `
     </div>
   </div>
   <div class="files-controls files-folder-location">
-    <button type="button" class="files-secondary" id="fileRoot" hidden>Back to My Files</button>
+    <button type="button" class="files-secondary" id="fileRoot" hidden>Back</button>
     <strong id="fileLocation"></strong>
   </div>
   <p id="filesStatus" role="status"></p>
@@ -56,14 +56,20 @@ export const personalFilesMarkup = `
       <input id="folderName" required maxlength="100">
       <button>Create folder</button>
     </form>
+    <form id="fileEditForm" hidden>
+      <label id="fileEditNameField">Name<input id="fileEditName" maxlength="255"></label>
+      <label id="fileDestinationField">Destination<select id="fileDestination"></select></label>
+      <p id="fileDestinationNote" hidden>People with access to the destination folder can open its contents.</p>
+      <button id="saveFileEdit">Save</button>
+    </form>
     <form id="fileShareForm" hidden>
       <p id="fileShareName"></p>
-      <label for="staffSearch">Find a team member</label>
+      <label for="staffSearch">Find a staff member</label>
       <input type="search" id="staffSearch" placeholder="Name or department">
       <label for="fileRecipient">Staff directory</label>
       <select id="fileRecipient" required></select>
-      <button id="sendFileShare" disabled>Share document</button>
-      <h4>People with access</h4>
+      <button id="sendFileShare" disabled>Share</button>
+      <h4>Direct shares</h4>
       <div id="fileShares"></div>
     </form>
     <p id="fileDialogStatus" role="status"></p>
@@ -85,7 +91,40 @@ function loadFileLayoutPreference() {
     if(fileLayouts.includes(mode))fileLayout=mode;
   }catch{}
 }
-let fileView = 'mine', activeFolder = '', fileData, shareFile, staffDirectory = [], filesLoadId = 0;
+let fileView='mine', activeFolder='', fileGroup='', fileData, shareFile, staffDirectory=[], filesLoadId=0;
+let fileEdit;
+function selectFileView(view) {
+  fileView = view;
+  activeFolder = '';
+  fileEl('searchFiles').value = '';
+  resetInlineFile();
+  for (const tab of document.querySelectorAll('[data-file-view]')) {
+    tab.setAttribute('aria-current',String(tab.dataset.fileView===view));
+  }
+}
+function useFileWorkspace(group) {
+  if (fileGroup===group) return;
+  fileGroup=group;
+  filesLoadId++;
+  fileData=undefined;
+  selectFileView('mine');
+  fileEl('filesList').replaceChildren();
+  fileEl('filesCount').textContent='';
+  fileEl('fileLocation').textContent='';
+  fileEl('fileRoot').hidden=true;
+  fileEl('fileCreateActions').hidden=true;
+  fileEl('filesColumns').hidden=true;
+  fileEl('inlineFilePreview').hidden=true;
+  fileEl('filesHeading').textContent=group?'Team files':'Files';
+  fileEl('filesStatus').textContent='';
+  fileEl('filesList').textContent='Loading files…';
+  fileEl('filesList').setAttribute('aria-busy','true');
+  fileEl('newFolder').disabled=true;
+  fileEl('chooseFiles').disabled=true;
+  const mine=document.querySelector('[data-file-view=mine]');
+  mine.textContent=group?'Team Files':'My Files';
+  document.querySelector('[data-file-view=shared]').hidden=Boolean(group);
+}
 const fileDialog = fileEl('fileDialog');
 const fileMessage = message => { fileEl('filesStatus').textContent = message; };
 
@@ -102,12 +141,19 @@ async function loadPersonalFiles() {
   loadFileLayoutPreference();
   const attempt = ++filesLoadId;
   try {
-    const data = await fileRequest('list');
+    const data = await fileRequest('list'+(fileGroup?'?group='+encodeURIComponent(fileGroup):''));
     if (attempt !== filesLoadId) return;
     fileData = data;
+    fileEl('newFolder').disabled=false;
+    fileEl('chooseFiles').disabled=false;
     renderPersonalFiles();
   } catch (error) {
-    if (attempt === filesLoadId) fileMessage(error.message);
+    if (attempt === filesLoadId) {
+      fileEl('filesList').replaceChildren();
+      fileMessage(error.message);
+    }
+  } finally {
+    if (attempt === filesLoadId) fileEl('filesList').removeAttribute('aria-busy');
   }
 }
 
@@ -178,21 +224,33 @@ function fileRow(item,folder) {
   date.className='file-detail file-date';
   const actions=document.createElement('div');
   actions.className='files-controls file-row-actions';
-  if(folder)actions.append(fileButton('Open',activate));
-  else if(fileView==='trash')actions.append(fileButton('Restore',()=>changeFile(item,'restore','File restored.')));
-  else {
-    const download=document.createElement('a');
-    download.href='/api/account/personal-files/'+encodeURIComponent(item.id)+'/download';
-    download.textContent='Download';
-    download.setAttribute('aria-label','Download '+item.name);
-    const preview=fileButton('Preview',activate);
-    const extras=[download];
-    if(fileView==='mine')extras.push(
-      fileButton('Share',()=>openFileShare(item)),
-      fileButton('Delete',()=>changeFile(item,'trash','File moved to Trash.'))
-    );
-    actions.append(preview);
-    if(fileLayout==='grid'){
+  const subject = {...item, folder, group:fileGroup};
+  const extras=[];
+  if(fileView==='trash') {
+    actions.append(fileButton('Restore',()=>changeFile(subject,'restore','Restored.')));
+  } else {
+    actions.append(fileButton(folder?'Open':'Preview',activate));
+    if (!folder) {
+      const download=document.createElement('a');
+      download.href='/api/account/personal-files/'+encodeURIComponent(item.id)+'/download';
+      download.textContent='Download';
+      download.setAttribute('aria-label','Download '+item.name);
+      extras.push(download);
+    }
+    if(fileView==='mine') {
+      extras.push(
+        fileButton('Share',()=>openFileShare(subject)),
+        fileButton('Rename',()=>openFileEdit(subject,'rename')),
+        fileButton('Move',()=>openFileEdit(subject,'move'))
+      );
+      if(!folder)extras.push(fileButton('Make a copy',()=>openFileEdit(subject,'copy')));
+      extras.push(fileButton('Move to Trash',()=>{
+        if(!folder||window.confirm('Move “'+item.name+'” and its contents to Trash?')){
+          void changeFile(subject,'trash','Moved to Trash.');
+        }
+      }));
+    }
+    if(extras.length) {
       const more=document.createElement('details');
       more.className='file-more';
       const toggle=document.createElement('summary');
@@ -217,27 +275,39 @@ function fileRow(item,folder) {
         if(document.activeElement===document.body)toggle.focus();
       });
       actions.append(more);
-    } else actions.append(...extras);
+    }
   }
   row.append(info,type,size,date,actions);
   return row;
+}
+function folderPath(folder, index) {
+  const path=[];
+  for(let item=folder;item;item=index.get(item.parent_id))path.unshift(item);
+  return path;
 }
 function renderPersonalFiles() {
   if(!fileData)return;
   const list=fileEl('filesList');
   const search=fileEl('searchFiles').value.trim().toLowerCase();
-  const folder=fileData.folders.find(item=>item.id===activeFolder);
-  fileEl('fileLocation').textContent=fileView==='mine'&&folder?'My Files / '+folder.name:'';
-  fileEl('fileRoot').hidden=fileView!=='mine'||!folder;
+  const source=fileView==='shared'?fileData.sharedFolders:fileData.folders;
+  const index=new Map(source.map(folder=>[folder.id,folder]));
+  const hasTrashedAncestor=item=>folderPath(index.get(item.parent_id),index).some(parent=>parent.deleted_at);
+  const folder=index.get(activeFolder);
+  const path=folderPath(folder,index);
+  if(activeFolder&&(!folder||path.some(item=>item.deleted_at)))activeFolder='';
+  const root=fileView==='shared'?'Shared with Me':fileGroup?'Team Files':'My Files';
+  fileEl('fileLocation').textContent=activeFolder?[root,...path.map(item=>item.name)].join(' / '):'';
+  fileEl('fileRoot').hidden=!activeFolder;
   fileEl('fileCreateActions').hidden=fileView!=='mine';
-  fileEl('newFolder').hidden=Boolean(folder);
   const split=fileLayout==='preview'&&fileView!=='trash';
   fileEl('filesBrowser').dataset.layout=split?'preview':fileLayout==='grid'?'grid':'list';
   fileEl('inlineFilePreview').hidden=!split;
   const matches=item=>item.name.toLowerCase().includes(search);
-  const folders=fileView==='mine'&&!folder?fileData.folders.filter(matches):[];
-  const files=(fileView==='shared'?fileData.shared:fileData.files.filter(item=>fileView==='trash'
-    ?Boolean(item.deleted_at):!item.deleted_at&&(item.folder_id||'')===activeFolder)).filter(matches);
+  const folders=source.filter(item=>matches(item)&&!hasTrashedAncestor(item)&&
+    (fileView==='trash'?Boolean(item.deleted_at):!item.deleted_at&&(item.parent_id||'')===activeFolder));
+  const files=(fileView==='shared'?fileData.shared:fileData.files).filter(item=>matches(item)&&
+    !hasTrashedAncestor({parent_id:item.folder_id})&&(fileView==='trash'
+      ?Boolean(item.deleted_at):!item.deleted_at&&(item.folder_id||'')===activeFolder));
   const order=fileEl('sortFiles').value;
   const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
   folders.sort(byName);
@@ -272,21 +342,24 @@ fileEl('sortFiles').onchange=renderPersonalFiles;
 
 for (const button of document.querySelectorAll('[data-file-view]')) {
   button.onclick = () => {
-    fileView = button.dataset.fileView;
-    activeFolder = '';
-    resetInlineFile();
-    fileEl('searchFiles').value = '';
-    for (const tab of document.querySelectorAll('[data-file-view]')) tab.setAttribute('aria-current', String(tab === button));
+    selectFileView(button.dataset.fileView);
     renderPersonalFiles();
     void loadPersonalFiles();
   };
 }
 fileEl('searchFiles').oninput = renderPersonalFiles;
-fileEl('fileRoot').onclick = () => { activeFolder = ''; fileEl('searchFiles').value = ''; renderPersonalFiles(); };
+fileEl('fileRoot').onclick = () => {
+  const folders=fileView==='shared'?fileData.sharedFolders:fileData.folders;
+  activeFolder=folders.find(folder=>folder.id===activeFolder)?.parent_id||'';
+  fileEl('searchFiles').value='';
+  resetInlineFile();
+  renderPersonalFiles();
+};
 fileEl('chooseFiles').onclick = () => fileEl('uploadFiles').click();
 fileEl('uploadFiles').onchange = async event => {
   const files = [...event.target.files];
   const folder = activeFolder;
+  const group = fileGroup;
   event.target.value = '';
   if (!files.length) return;
   fileEl('chooseFiles').disabled = true;
@@ -297,6 +370,7 @@ fileEl('uploadFiles').onchange = async event => {
       const body = new FormData();
       body.append('file', file);
       if (folder) body.append('folder', folder);
+      if (group) body.append('group', group);
       const response = await fetch('/api/account/personal-files/upload', {method:'POST',body});
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
@@ -365,95 +439,146 @@ async function openFilePreview(item) {
   }
 }
 
-async function changeFile(file, action, message) {
-  try {
-    await fileRequest(file.id + '/' + action, {});
-    fileMessage(message);
-    await loadPersonalFiles();
-  } catch (error) { fileMessage(error.message); }
+const itemPath = item => (item.folder?'folders/':'')+item.id;
+function itemRequest(item, action, fields) {
+  return fileRequest(itemPath(item)+'/'+action,fields===undefined?undefined:{...fields,group:item.group||null});
 }
-function openFileDialog(sharing) {
-  fileEl('fileDialogTitle').textContent = sharing ? 'Share document' : 'New folder';
-  fileEl('folderForm').hidden = sharing;
-  fileEl('fileShareForm').hidden = !sharing;
-  fileEl('fileDialogStatus').textContent = '';
+async function changeFile(item, action, message) {
+  try {
+    await itemRequest(item,action,{});
+    if(item.group===fileGroup){
+      fileMessage(message);
+      await loadPersonalFiles();
+    }
+  } catch(error) { fileMessage(error.message); }
+}
+function openFileDialog(mode,title) {
+  fileEl('fileDialogTitle').textContent=title;
+  fileEl('folderForm').hidden=mode!=='folder';
+  fileEl('fileShareForm').hidden=mode!=='share';
+  fileEl('fileEditForm').hidden=mode!=='edit';
+  fileEl('fileDialogStatus').textContent='';
   fileDialog.showModal();
 }
-fileEl('closeFileDialog').onclick = () => fileDialog.close();
-fileEl('newFolder').onclick = () => {
-  fileEl('folderName').value = '';
-  openFileDialog(false);
+fileEl('closeFileDialog').onclick=()=>fileDialog.close();
+fileEl('newFolder').onclick=()=>{
+  fileEl('folderName').value='';
+  openFileDialog('folder','New folder');
   fileEl('folderName').focus();
 };
-fileEl('folderForm').onsubmit = async event => {
+fileEl('folderForm').onsubmit=async event=>{
   event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
+  const button=event.submitter;
+  button.disabled=true;
   try {
-    await fileRequest('folders', {name:fileEl('folderName').value});
+    await fileRequest('folders',{name:fileEl('folderName').value,folder:activeFolder||null,group:fileGroup||null});
     fileDialog.close();
     fileMessage('Folder created.');
     await loadPersonalFiles();
-  } catch (error) { fileEl('fileDialogStatus').textContent = error.message; }
-  finally { button.disabled = false; }
+  } catch(error) { fileEl('fileDialogStatus').textContent=error.message; }
+  finally { button.disabled=false; }
 };
-function filterShareStaff() {
-  const search = fileEl('staffSearch').value.trim().toLowerCase();
-  const matches = staffDirectory.filter(person => (person.full_name + ' ' + person.department).toLowerCase().includes(search));
-  setOptions(fileEl('fileRecipient'), [['', 'Choose a team member'], ...matches.map(person =>
-    [person.id, person.full_name + (person.department ? ' · ' + person.department : '')])]);
-  fileEl('sendFileShare').disabled = true;
+
+function openFileEdit(item,action) {
+  fileEdit={item,action};
+  const title={rename:'Rename',move:'Move',copy:'Make a copy'}[action];
+  const name=fileEl('fileEditName');
+  const destination=fileEl('fileDestination');
+  fileEl('fileEditNameField').hidden=action==='move';
+  fileEl('fileDestinationField').hidden=action==='rename';
+  fileEl('fileDestinationNote').hidden=action==='rename';
+  name.required=action!=='move';
+  name.maxLength=item.folder?100:255;
+  const extension=item.name.lastIndexOf('.');
+  name.value=action==='copy'&&extension>0?item.name.slice(0,extension)+' (copy)'+item.name.slice(extension):item.name;
+  const folders=fileData.folders;
+  const index=new Map(folders.map(folder=>[folder.id,folder]));
+  const options=folders.map(folder=>[folder,folderPath(folder,index)]).filter(([,path])=>
+    !path.some(parent=>parent.deleted_at||(item.folder&&parent.id===item.id)));
+  setOptions(destination,[['',fileGroup?'Team Files':'My Files'],...options
+    .map(([folder,path])=>[folder.id,path.map(parent=>parent.name).join(' / ')])
+    .sort((a,b)=>a[1].localeCompare(b[1]))]);
+  destination.value=item.parent_id||item.folder_id||'';
+  fileEl('saveFileEdit').textContent=action==='copy'?'Create copy':title;
+  openFileDialog('edit',title+' '+item.name);
+  (action==='move'?destination:name).focus();
 }
-fileEl('staffSearch').oninput = filterShareStaff;
-fileEl('fileRecipient').onchange = () => { fileEl('sendFileShare').disabled = !fileEl('fileRecipient').value; };
+fileEl('fileEditForm').onsubmit=async event=>{
+  event.preventDefault();
+  const {item,action}=fileEdit;
+  const button=event.submitter;
+  button.disabled=true;
+  try {
+    await itemRequest(item,action,{name:fileEl('fileEditName').value,folder:fileEl('fileDestination').value||null});
+    fileDialog.close();
+    fileMessage({rename:'Renamed.',move:'Moved.',copy:'Copy created.'}[action]);
+    await loadPersonalFiles();
+  } catch(error) { fileEl('fileDialogStatus').textContent=error.message; }
+  finally { button.disabled=false; }
+};
+
+function filterShareStaff() {
+  const search=fileEl('staffSearch').value.trim().toLowerCase();
+  const matches=staffDirectory.filter(person=>(person.full_name+' '+person.department).toLowerCase().includes(search));
+  setOptions(fileEl('fileRecipient'),[['','Choose who can view'],['everyone','Everyone at NHIH Connect'],
+    ...matches.map(person=>[person.id,person.full_name+(person.department?' · '+person.department:'')])]);
+  fileEl('sendFileShare').disabled=true;
+}
+fileEl('staffSearch').oninput=filterShareStaff;
+fileEl('fileRecipient').onchange=()=>{
+  fileEl('sendFileShare').disabled=!fileEl('fileRecipient').value;
+};
 
 async function showFileShares(item) {
-  const shares = await fileRequest(item.id + '/shares');
-  if (shareFile !== item || !fileDialog.open || fileEl('fileShareForm').hidden) return;
-  const list = fileEl('fileShares');
+  const access=await itemRequest(item,'shares');
+  if(shareFile!==item||!fileDialog.open||fileEl('fileShareForm').hidden)return;
+  const list=fileEl('fileShares');
+  const shares=access.everyone?[{id:'everyone',full_name:'Everyone at NHIH Connect'},...access.people]:access.people;
   list.replaceChildren();
-  if (!shares.length) list.append(paragraph('Only you have access.'));
-  for (const share of shares) {
-    const row = document.createElement('div');
-    row.className = 'files-row';
-    row.append(paragraph(share.full_name), fileButton('Remove access', async () => {
+  if(!shares.length)list.append(paragraph('No direct shares.'));
+  for(const share of shares) {
+    const row=document.createElement('div');
+    row.className='files-row';
+    row.append(paragraph(share.full_name),fileButton('Remove access',async ()=>{
       try {
-        await fileRequest(item.id + '/revoke', {recipient:share.id});
+        await itemRequest(item,'revoke',{recipient:share.id});
         await showFileShares(item);
-      } catch (error) { fileEl('fileDialogStatus').textContent = error.message; }
+      } catch(error) { fileEl('fileDialogStatus').textContent=error.message; }
     }));
     list.append(row);
   }
 }
 async function openFileShare(item) {
-  shareFile = item;
-  staffDirectory = [];
-  fileEl('fileShareName').textContent = item.name;
-  fileEl('staffSearch').value = '';
+  shareFile=item;
+  staffDirectory=[];
+  const description=item.folder?'Recipients can view and download this folder’s contents, including future uploads.':'Recipients can view and download this file.';
+  fileEl('fileShareName').textContent=description+(item.group?' Team members already have access.':'');
+  fileEl('staffSearch').value='';
   fileEl('fileShares').replaceChildren();
   filterShareStaff();
-  openFileDialog(true);
+  openFileDialog('share','Share '+item.name);
   try {
-    const directory = await fileRequest('staff');
-    if (shareFile !== item || !fileDialog.open || fileEl('fileShareForm').hidden) return;
-    staffDirectory = directory;
+    const directory=await fileRequest('staff');
+    if(shareFile!==item||!fileDialog.open||fileEl('fileShareForm').hidden)return;
+    staffDirectory=directory;
     filterShareStaff();
     await showFileShares(item);
-  } catch (error) { fileEl('fileDialogStatus').textContent = error.message; }
+  } catch(error) { fileEl('fileDialogStatus').textContent=error.message; }
 }
-fileEl('fileShareForm').onsubmit = async event => {
+fileEl('fileShareForm').onsubmit=async event=>{
   event.preventDefault();
-  const item = shareFile;
-  const recipient = fileEl('fileRecipient').value;
-  if (!item || !recipient) return;
-  const button = fileEl('sendFileShare');
-  button.disabled = true;
+  const item=shareFile;
+  const recipient=fileEl('fileRecipient').value;
+  if(!item||!recipient)return;
+  if(recipient==='everyone'&&!window.confirm('Share “'+item.name+'” with all active NHIH Connect staff?'))return;
+  const button=fileEl('sendFileShare');
+  button.disabled=true;
   try {
-    await fileRequest(item.id + '/share', {recipient});
-    if (shareFile !== item || !fileDialog.open || fileEl('fileShareForm').hidden) return;
-    fileEl('fileDialogStatus').textContent = 'Document shared.';
+    await itemRequest(item,'share',{recipient});
+    if(shareFile!==item||!fileDialog.open||fileEl('fileShareForm').hidden)return;
+    fileEl('fileDialogStatus').textContent='Access granted.';
     await showFileShares(item);
-  } catch (error) { fileEl('fileDialogStatus').textContent = error.message; }
-  finally { button.disabled = !fileEl('fileRecipient').value; }
+  } catch(error) { fileEl('fileDialogStatus').textContent=error.message; }
+  finally { button.disabled=!fileEl('fileRecipient').value; }
 };
 `
