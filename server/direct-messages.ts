@@ -91,7 +91,7 @@ export async function history(token: string, peer: string, before?: string) {
 type Attachment = {name: string; content: Buffer}
 export const maxAttachmentBytes = 15 * 1024 * 1024
 export const maxAttachmentCount = 5
-const attachmentExtension = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|gif|heic|heif)$/i
+const attachmentExtension = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|gif|heic|heif|mp4|mov|webm|mp3|m4a|ogg|wav)$/i
 
 export async function readAttachments(files: FormDataEntryValue[]) {
   if (!files.length || files.length > maxAttachmentCount ||
@@ -104,7 +104,7 @@ export async function readAttachments(files: FormDataEntryValue[]) {
   }
   return Promise.all(uploads.map(async file => {
     const name = file.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').trim().slice(0,255)
-    if (!attachmentExtension.test(name)) throw new HttpError(400,'Choose an image, PDF, Office document, CSV or text file')
+    if (!attachmentExtension.test(name)) throw new HttpError(400,'Choose a supported photo, video, audio or document')
     return {name,content:Buffer.from(await file.arrayBuffer())}
   }))
 }
@@ -198,4 +198,29 @@ export async function conversationAttachments(token: string, peer: string) {
        OR (m.recipient_id=$1 AND m.sender_id=$2 AND NOT m.deleted_by_recipient)
     ORDER BY m.id DESC,f.name LIMIT 50`, [self,peerId(peer)])
   return rows
+}
+
+export function attachmentMediaType(file: Attachment) {
+  const {name,content} = file
+  const extension = name.split('.').pop()?.toLowerCase()
+  const text = (start: number,end: number) => content.toString('ascii',start,end)
+  if (extension==='png' && content.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png'
+  if (['jpg','jpeg'].includes(extension??'') && content[0]===255 && content[1]===216 && content[2]===255) return 'image/jpeg'
+  if (extension==='gif' && ['GIF87a','GIF89a'].includes(text(0,6))) return 'image/gif'
+  if (extension==='webp' && text(0,4)==='RIFF' && text(8,12)==='WEBP') return 'image/webp'
+  if (extension==='wav' && text(0,4)==='RIFF' && text(8,12)==='WAVE') return 'audio/wav'
+  if (extension==='ogg' && text(0,4)==='OggS') return 'audio/ogg'
+  if (extension==='mp3' && (text(0,3)==='ID3' || (content[0]===255 && (content[1]&224)===224))) return 'audio/mpeg'
+  if (extension==='webm' && content.subarray(0,4).equals(Buffer.from([26,69,223,163]))) {
+    return name.startsWith('Voice note-')?'audio/webm':'video/webm'
+  }
+  if (text(4,8)==='ftyp') {
+    if (['heic','heif'].includes(extension??'') && ['heic','heix','hevc','hevx','mif1','msf1'].includes(text(8,12))) {
+      return extension==='heic'?'image/heic':'image/heif'
+    }
+    if (extension==='m4a') return 'audio/mp4'
+    if (extension==='mp4') return 'video/mp4'
+    if (extension==='mov') return 'video/quicktime'
+  }
+  return null
 }

@@ -25,14 +25,31 @@ export const messagesMarkup = `
         </div>
         <div id="conversation" aria-live="polite"></div>
         <div class="reply-preview" id="messageReplyPreview" hidden><span id="messageReplyText"></span><button type="button" id="cancelMessageReply">Cancel reply</button></div>
-        <div id="emojirow" class="emojirow" hidden></div>
         <div id="chatAttachmentDraft" class="chat-attachment-draft" aria-label="Attachments to send" hidden></div>
-        <form class="composer" id="staffMessageForm">
-          <input type="file" id="chatAttachmentPicker" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif">
-          <button type="button" id="chatAttach" aria-label="Attach files" title="Attach files"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20.7 11.5-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.6 3.6 0 0 1 5.1 5.1l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.2-8.2"/></svg></button>
-          <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2"></textarea>
-          <button type="button" id="emoji" aria-label="Choose emoji">☺</button><button id="send">Send</button>
-        </form>
+        <div class="chat-compose-area">
+          <div id="chatAttachMenu" class="chat-compose-popover" aria-label="Attachment options" hidden>
+            <button type="button" id="chatPickMedia"><span aria-hidden="true">▧</span>Photos, video &amp; GIFs</button>
+            <button type="button" id="chatPickDocument"><span aria-hidden="true">▤</span>Documents</button>
+            <button type="button" id="chatPickAudio"><span aria-hidden="true">♫</span>Audio files</button>
+          </div>
+          <div id="chatExpressionPicker" class="chat-compose-popover" aria-label="Emoji and stickers" hidden>
+            <div class="chat-expression-tabs"><button type="button" id="chatEmojiTab" aria-pressed="false">Emoji</button><button type="button" id="chatStickerTab" aria-pressed="true">NHIH stickers</button></div>
+            <div id="emojirow" class="emojirow" hidden></div>
+            <label id="chatStickerSearchLabel"><span>Search stickers</span><input type="search" id="chatStickerSearch" placeholder="Try “Well done”"></label>
+            <div id="chatStickerGrid"></div>
+            <button type="button" id="chatCreateSticker">Make a sticker from a photo</button>
+            <input type="file" id="chatStickerPhoto" accept="image/png,image/jpeg,image/webp" hidden>
+          </div>
+          <div id="chatVoiceControls" class="chat-voice-controls" hidden><span id="chatVoiceState" role="status"></span><button type="button" id="chatVoiceCancel">Cancel</button><button type="button" id="chatVoiceKeep">Stop &amp; preview</button></div>
+          <form class="composer" id="staffMessageForm">
+            <input type="file" id="chatAttachmentPicker" multiple hidden>
+            <button type="button" id="chatAttach" aria-label="Attach files" aria-expanded="false" title="Attach files">+</button>
+            <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2"></textarea>
+            <button type="button" id="emoji" aria-label="Emoji and stickers" aria-expanded="false" title="Emoji and stickers">☺</button>
+            <button type="button" id="chatVoice" aria-label="Record a voice note" title="Record a voice note"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3"/></svg></button>
+            <button id="send">Send</button>
+          </form>
+        </div>
         <details id="directCallHistory" hidden><summary>Recent calls</summary><div id="directCallHistoryList"></div></details>
         <p id="chatStatus" role="status"></p>
       </div>
@@ -44,6 +61,10 @@ export const messagesMarkup = `
       </aside>
     </div>
   </section>
+  <dialog id="chatMediaDialog" aria-labelledby="chatMediaTitle">
+    <div class="chat-media-heading"><h3 id="chatMediaTitle"></h3><button type="button" id="chatMediaClose">Close</button></div>
+    <div id="chatMediaContent"></div>
+  </dialog>
   <dialog id="forwardMessageDialog" aria-labelledby="forwardMessageTitle"><form id="forwardMessageForm">
     <h3 id="forwardMessageTitle">Forward messages</h3><label for="forwardRecipient">Send to</label><select id="forwardRecipient" required></select>
     <p id="forwardMessageStatus" role="status"></p><div class="files-controls"><button type="button" id="cancelForwardMessage">Cancel</button><button>Forward</button></div>
@@ -58,6 +79,17 @@ let peopleList=[], selectedPeer='', chatFilter='all', chatPolling=false, chatSel
 let currentMessages=[], replyMessage, selectingMessages=false, selectedMessages=new Set(), forwardIds=[];
 let chatSignature='', renderedPeopleSignature='';
 const chatDrafts=new Map(), chatAttachmentDrafts=new Map();
+const chatStickers=[
+  ['well-done','Well done','✦','mint'],['noted','Noted','✓','blue'],['on-it','On it','↗','gold'],
+  ['thank-you','Thank you','♥','rose'],['team-nhih','Team NHIH','✚','mint'],['good-morning','Good morning','☀','gold'],
+  ['data-ready','Data ready','▥','blue'],['hub-live','Hub live','●','rose'],
+];
+const stickerPrefix='[NHIH sticker] ';
+const chatStickerByLabel=new Map(chatStickers.map(sticker=>[stickerPrefix+sticker[1],sticker]));
+function chatExcerpt(body){
+  const sticker=chatStickerByLabel.get(body);
+  return sticker?'Sticker · '+sticker[1]:body;
+}
 const chatFileSizes=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const chatTime=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Freetown'});
 const chatDay=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Africa/Freetown'});
@@ -109,7 +141,7 @@ function renderPeople() {
     avatar.className='chat-avatar';avatar.textContent=chatInitials(person.full_name);avatar.setAttribute('aria-hidden','true');
     const labels=document.createElement('span');
     const name=document.createElement('strong');name.textContent=person.full_name;
-    const excerpt=document.createElement('small');excerpt.textContent=person.excerpt||person.job_title;
+    const excerpt=document.createElement('small');excerpt.textContent=chatExcerpt(person.excerpt)||person.job_title;
     labels.append(name,excerpt);
     const meta=document.createElement('span');meta.className='chat-contact-meta';
     if(person.last_message_at){const time=document.createElement('small');time.textContent=chatTime.format(new Date(person.last_message_at));meta.append(time);}
@@ -142,7 +174,7 @@ function chatActionButton(label,action) {
 function setMessageReply(message){
   replyMessage=message;
   chatEl('messageReplyPreview').hidden=!message;
-  chatEl('messageReplyText').textContent=message?'Replying to: '+(message.body||message.attachments?.[0]?.name||'Attachment').slice(0,160):'';
+  chatEl('messageReplyText').textContent=message?'Replying to: '+(chatExcerpt(message.body)||message.attachments?.[0]?.name||'Attachment').slice(0,160):'';
   if(message)chatEl('message').focus();
 }
 chatEl('cancelMessageReply').onclick=()=>setMessageReply(undefined);
@@ -248,7 +280,7 @@ async function loadConversation() {
   if(peer!==selectedPeer||chatEl('chat').hidden)return;
   const box=chatEl('conversation');
   currentMessages=rows;
-  const signature=JSON.stringify(rows);
+  const signature=JSON.stringify(rows.map(({read_at,...message})=>message));
   if(signature!==chatSignature){
     const wasNearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;
     const last=box.dataset.latest;
@@ -267,7 +299,7 @@ async function loadConversation() {
       row.dataset.messageId=message.id;
       const check=document.createElement('input');
       check.type='checkbox';
-      check.setAttribute('aria-label','Select message: '+(message.body||message.attachments?.[0]?.name||'Attachment').slice(0,50));
+      check.setAttribute('aria-label','Select message: '+(chatExcerpt(message.body)||message.attachments?.[0]?.name||'Attachment').slice(0,50));
       check.onchange=()=>{
         if(check.checked)selectedMessages.add(message.id);else selectedMessages.delete(message.id);
         showSelection();
@@ -281,12 +313,15 @@ async function loadConversation() {
       }
       if(message.reply_excerpt){
         const quote=document.createElement('blockquote');
-        quote.textContent=message.reply_excerpt;
+        quote.textContent=chatExcerpt(message.reply_excerpt);
         bubble.append(quote);
       }
-      if(message.body)bubble.append(document.createTextNode(message.body));
-      for(const file of message.attachments||[])bubble.append(chatAttachmentLink(message.id,file));
+      const sticker=chatStickerByLabel.get(message.body);
+      if(sticker)bubble.append(chatStickerFace(sticker));
+      else if(message.body)bubble.append(document.createTextNode(message.body));
+      for(const file of message.attachments||[])bubble.append(chatAttachmentCard(message.id,file));
       const stamp=document.createElement('small');
+      stamp.className='chat-message-stamp';
       stamp.textContent=chatTime.format(new Date(message.created_at))+(mine?(message.read_at?' · Read':' · Sent'):'');
       bubble.append(stamp);
       if(message.reactions?.length){
@@ -303,6 +338,12 @@ async function loadConversation() {
     showSelection();
     box.dataset.latest=String(rows[0]?.id??'');
     if(wasNearBottom||!last)box.scrollTop=box.scrollHeight;
+  }
+  for(const message of rows){
+    if(message.sender_id!==current.id)continue;
+    const stamp=box.querySelector('[data-message-id="'+message.id+'"] .chat-message-stamp');
+    const text=chatTime.format(new Date(message.created_at))+(message.read_at?' · Read':' · Sent');
+    if(stamp&&stamp.textContent!==text)stamp.textContent=text;
   }
   if(rows.some(message=>message.recipient_id===current.id&&!message.read_at)){
     await chatRequest('read/'+peer,{through:rows[0].id});
@@ -336,6 +377,8 @@ chatEl('chatDetailsToggle').onclick=()=>toggleChatDetails(chatEl('chatDetails').
 chatEl('closeChatDetails').onclick=()=>toggleChatDetails(false);
 async function selectConversation(person){
   if(selectedPeer!==person.id){
+    closeChatPopovers();
+    stopChatVoice(false);
     clearSelection();
     setMessageReply(undefined);
     if(selectedPeer)chatDrafts.set(selectedPeer,chatEl('message').value);
@@ -385,7 +428,62 @@ function chatAttachmentLink(message,file){
   link.setAttribute('aria-label','Download '+file.name);
   return link;
 }
+const chatMediaDialog=chatEl('chatMediaDialog');
+chatEl('chatMediaClose').onclick=()=>chatMediaDialog.close();
+chatMediaDialog.addEventListener('close',()=>chatEl('chatMediaContent').replaceChildren());
+function chatMediaKind(name){
+  if(/\.(png|jpe?g|webp|gif|heic|heif)$/i.test(name))return 'img';
+  if(/\.(mp3|m4a|ogg|wav)$/i.test(name)||/^Voice note-.*\.webm$/i.test(name))return 'audio';
+  if(/\.(mp4|mov|webm)$/i.test(name))return 'video';
+  return '';
+}
+function chatMediaElement(kind,source,name){
+  const media=document.createElement(kind);
+  if(kind==='img'){
+    media.alt=name;
+    media.loading='lazy';
+  }else{
+    media.controls=true;
+    media.preload='metadata';
+    if(kind==='video')media.playsInline=true;
+    media.setAttribute('aria-label',name);
+  }
+  media.src=source;
+  return media;
+}
+function chatAttachmentCard(message,file){
+  const link=chatAttachmentLink(message,file);
+  const kind=chatMediaKind(file.name);
+  if(!kind)return link;
+  const card=document.createElement('div');
+  card.className='chat-media-card'+(/^Sticker-.*\.webp$/i.test(file.name)?' chat-photo-sticker':'');
+  const source=link.href+'?view=inline';
+  const media=chatMediaElement(kind,source,file.name);
+  media.addEventListener('error',()=>{media.parentElement.hidden=true;},{once:true});
+  if(kind==='img'){
+    const open=document.createElement('button');
+    open.type='button';
+    open.className='chat-media-open';
+    open.setAttribute('aria-label','Open '+file.name);
+    open.append(media);
+    open.onclick=()=>{
+      chatEl('chatMediaTitle').textContent=file.name;
+      chatEl('chatMediaContent').replaceChildren(chatMediaElement('img',source,file.name),chatAttachmentLink(message,file));
+      chatMediaDialog.showModal();
+    };
+    card.append(open);
+  }else{
+    const player=document.createElement('div');
+    player.append(media);
+    card.append(player);
+  }
+  card.append(link);
+  return card;
+}
+let chatDraftUrls=[];
 function renderChatAttachmentDraft(){
+  for(const url of chatDraftUrls)URL.revokeObjectURL(url);
+  chatDraftUrls=[];
   const draft=chatEl('chatAttachmentDraft');
   const files=chatAttachmentDrafts.get(selectedPeer)||[];
   draft.hidden=!files.length;
@@ -402,32 +500,165 @@ function renderChatAttachmentDraft(){
       else chatAttachmentDrafts.delete(selectedPeer);
       renderChatAttachmentDraft();
     };
-    chip.append(document.createTextNode(file.name+' '),remove);
+    const kind=chatMediaKind(file.name);
+    if(kind){
+      const url=URL.createObjectURL(file);
+      chatDraftUrls.push(url);
+      chip.append(chatMediaElement(kind,url,file.name));
+    }
+    const label=document.createElement('span');
+    label.textContent=file.name;
+    chip.append(label,remove);
     return chip;
   }));
 }
-chatEl('chatAttach').onclick=()=>chatEl('chatAttachmentPicker').click();
-chatEl('chatAttachmentPicker').onchange=event=>{
-  const files=[...(chatAttachmentDrafts.get(selectedPeer)||[]),...event.target.files];
-  event.target.value='';
-  if(!selectedPeer||!files.length)return;
+function closeChatPopovers(){
+  chatEl('chatAttachMenu').hidden=true;
+  chatEl('chatExpressionPicker').hidden=true;
+  chatEl('chatAttach').setAttribute('aria-expanded','false');
+  chatEl('emoji').setAttribute('aria-expanded','false');
+}
+function toggleChatPopover(panel,button){
+  const visible=chatEl(panel).hidden;
+  closeChatPopovers();
+  chatEl(panel).hidden=!visible;
+  chatEl(button).setAttribute('aria-expanded',String(visible));
+  if(visible)chatEl(panel).querySelector('button').focus();
+}
+chatEl('chatAttach').onclick=()=>toggleChatPopover('chatAttachMenu','chatAttach');
+chatEl('emoji').onclick=()=>toggleChatPopover('chatExpressionPicker','emoji');
+document.addEventListener('click',event=>{
+  if(!event.target.closest('.chat-compose-area'))closeChatPopovers();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape')return;
+  const trigger=!chatEl('chatAttachMenu').hidden?'chatAttach':!chatEl('chatExpressionPicker').hidden?'emoji':null;
+  if(trigger){
+    closeChatPopovers();
+    chatEl(trigger).focus();
+  }
+});
+const chatPicker=chatEl('chatAttachmentPicker');
+for(const [button,accept] of [
+  ['chatPickMedia','.png,.jpg,.jpeg,.webp,.gif,.heic,.heif,.mp4,.mov,.webm'],
+  ['chatPickDocument','.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt'],
+  ['chatPickAudio','.mp3,.m4a,.ogg,.wav,.webm'],
+]){
+  chatEl(button).onclick=()=>{
+    closeChatPopovers();
+    chatPicker.accept=accept;
+    chatPicker.click();
+  };
+}
+function queueChatFiles(incoming){
+  if(!selectedPeer||!incoming.length||chatEl('send').disabled)return;
+  const files=[...(chatAttachmentDrafts.get(selectedPeer)||[]),...incoming];
   if(files.length>5||files.reduce((total,file)=>total+file.size,0)>15*1024*1024){
     chatStatus.textContent='Choose up to five files totalling 15 MB per message.';
     return;
   }
-  if(files.some(file=>!file.size||!/\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|gif|heic|heif)$/i.test(file.name))){
-    chatStatus.textContent='Choose non-empty images, PDFs, Office documents, CSV or text files.';
+  if(files.some(file=>!file.size||!/\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|gif|heic|heif|mp4|mov|webm|mp3|m4a|ogg|wav)$/i.test(file.name))){
+    chatStatus.textContent='Choose supported photos, videos, audio or documents.';
     return;
   }
   chatAttachmentDrafts.set(selectedPeer,files);
   chatStatus.textContent='';
   renderChatAttachmentDraft();
+}
+chatPicker.onchange=event=>{
+  queueChatFiles([...event.target.files]);
+  event.target.value='';
 };
+chatEl('message').addEventListener('paste',event=>{
+  const files=[...event.clipboardData.files];
+  if(files.length){
+    event.preventDefault();
+    queueChatFiles(files);
+  }
+});
+const chatComposer=chatEl('staffMessageForm');
+chatComposer.addEventListener('dragover',event=>{
+  if(event.dataTransfer.types.includes('Files'))event.preventDefault();
+});
+chatComposer.addEventListener('drop',event=>{
+  const files=[...event.dataTransfer.files];
+  if(!files.length)return;
+  event.preventDefault();
+  queueChatFiles(files);
+});
+
+let chatRecording;
+function stopChatVoice(keep){
+  const recording=chatRecording;
+  chatRecording=undefined;
+  if(!recording)return;
+  clearTimeout(recording.timer);
+  recording.keep=keep;
+  if(recording.recorder?.state==='recording')recording.recorder.stop();
+  recording.stream?.getTracks().forEach(track=>track.stop());
+  chatEl('chatVoiceControls').hidden=true;
+  chatEl('chatVoice').disabled=false;
+}
+chatEl('chatVoiceCancel').onclick=()=>stopChatVoice(false);
+chatEl('chatVoiceKeep').onclick=()=>stopChatVoice(true);
+chatEl('chatVoice').onclick=async()=>{
+  if(!selectedPeer||chatRecording||chatEl('send').disabled)return;
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
+    chatStatus.textContent='Voice recording is unavailable in this browser. You can attach an audio file.';
+    return;
+  }
+  closeChatPopovers();
+  chatStatus.textContent='';
+  const recording={peer:selectedPeer};
+  chatRecording=recording;
+  chatEl('chatVoice').disabled=true;
+  chatEl('chatVoiceControls').hidden=false;
+  chatEl('chatVoiceKeep').disabled=true;
+  chatEl('chatVoiceState').textContent='Waiting for microphone…';
+  try{
+    recording.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(chatRecording!==recording){
+      recording.stream.getTracks().forEach(track=>track.stop());
+      return;
+    }
+    const preferred=['audio/mp4','audio/webm;codecs=opus','audio/ogg;codecs=opus']
+      .find(type=>MediaRecorder.isTypeSupported(type));
+    const recorder=new MediaRecorder(recording.stream,preferred?{mimeType:preferred}:{});
+    recording.recorder=recorder;
+    const parts=[];
+    recorder.ondataavailable=event=>{if(event.data.size)parts.push(event.data);};
+    recorder.onstop=()=>{
+      if(!recording.keep||selectedPeer!==recording.peer||!parts.length)return;
+      const type=recorder.mimeType||parts[0].type;
+      const extension=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';
+      queueChatFiles([new File(parts,'Voice note-'+Date.now()+'.'+extension,{type})]);
+    };
+    recorder.onerror=()=>{
+      if(chatRecording!==recording)return;
+      stopChatVoice(false);
+      chatStatus.textContent='Could not record the voice note.';
+    };
+    recorder.start(1000);
+    recording.timer=setTimeout(()=>stopChatVoice(true),180000);
+    chatEl('chatVoiceKeep').disabled=false;
+    chatEl('chatVoiceState').textContent='Recording voice note…';
+  }catch(error){
+    if(chatRecording!==recording)return;
+    stopChatVoice(false);
+    chatStatus.textContent='Microphone access could not be opened.';
+  }
+};
+document.querySelectorAll('[data-panel]:not([data-panel=messagesPanel])').forEach(button=>
+  button.addEventListener('click',()=>stopChatVoice(false)));
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)stopChatVoice(false);
+});
+
 chatEl('staffMessageForm').onsubmit=async event=>{
   event.preventDefault();
   const peer=selectedPeer,input=chatEl('message'),body=input.value.trim();
   const files=chatAttachmentDrafts.get(peer);
-  if(!peer||(!body&&!files?.length)||chatEl('send').disabled)return;
+  if(!peer||(!body&&!files?.length)||chatEl('send').disabled||chatRecording)return;
   const replyTo=replyMessage?.id;
   chatEl('send').disabled=true;
   chatEl('chatAttach').disabled=true;
@@ -465,7 +696,87 @@ for(const emoji of ['😀','😂','😊','❤️','👍','👏','🙌','✅']){
   };
   chatEl('emojirow').append(button);
 }
-chatEl('emoji').onclick=()=>{chatEl('emojirow').hidden=!chatEl('emojirow').hidden;};
+function chatStickerFace(sticker){
+  const graphic=document.createElement('span');
+  graphic.className='nhih-chat-sticker sticker-'+sticker[3];
+  const art=document.createElement('span');
+  art.className='nhih-sticker-art';
+  art.textContent=sticker[2];
+  art.setAttribute('aria-hidden','true');
+  const title=document.createElement('strong');
+  title.textContent=sticker[1];
+  const brand=document.createElement('small');
+  brand.textContent='NHIH';
+  graphic.append(art,title,brand);
+  return graphic;
+}
+function renderChatStickers(){
+  const search=chatEl('chatStickerSearch').value.trim().toLowerCase();
+  const items=chatStickers.filter(sticker=>sticker[1].toLowerCase().includes(search));
+  chatEl('chatStickerGrid').replaceChildren(...items.map(sticker=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.setAttribute('aria-label','Send '+sticker[1]+' sticker');
+    button.append(chatStickerFace(sticker));
+    button.onclick=async()=>{
+      const peer=selectedPeer;
+      if(!peer||chatEl('send').disabled||button.disabled||chatRecording)return;
+      button.disabled=true;
+      try{
+        await chatRequest('messages/'+peer,{body:stickerPrefix+sticker[1],replyTo:replyMessage?.id});
+        if(selectedPeer===peer){
+          setMessageReply(undefined);
+          closeChatPopovers();
+          chatEl('message').focus();
+        }
+        await Promise.all([loadConversation(),refreshChatDirectory()]);
+      }catch(error){chatStatus.textContent=error.message;}
+      finally{button.disabled=false;}
+    };
+    return button;
+  }));
+  if(!items.length)chatEl('chatStickerGrid').append(paragraph('No matching stickers.'));
+}
+function chatExpressionMode(stickers){
+  chatEl('chatStickerTab').setAttribute('aria-pressed',String(stickers));
+  chatEl('chatEmojiTab').setAttribute('aria-pressed',String(!stickers));
+  chatEl('emojirow').hidden=stickers;
+  chatEl('chatStickerSearchLabel').hidden=!stickers;
+  chatEl('chatStickerGrid').hidden=!stickers;
+  chatEl('chatCreateSticker').hidden=!stickers;
+}
+chatEl('chatEmojiTab').onclick=()=>chatExpressionMode(false);
+chatEl('chatStickerTab').onclick=()=>chatExpressionMode(true);
+chatEl('chatStickerSearch').oninput=renderChatStickers;
+chatEl('chatCreateSticker').onclick=()=>chatEl('chatStickerPhoto').click();
+chatEl('chatStickerPhoto').onchange=async event=>{
+  const file=event.target.files[0],peer=selectedPeer;
+  event.target.value='';
+  if(!peer||!file)return;
+  if(file.size>15*1024*1024){
+    chatStatus.textContent='Choose an image up to 15 MB.';
+    return;
+  }
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();
+    image.src=url;
+    await image.decode();
+    const scale=Math.min(1,320/Math.max(image.width,image.height));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    const sticker=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.88));
+    if(sticker?.type!=='image/webp')throw Error('This browser could not create a sticker.');
+    if(selectedPeer===peer){
+      queueChatFiles([new File([sticker],'Sticker-'+Date.now()+'.webp',{type:sticker.type})]);
+      closeChatPopovers();
+    }
+  }catch(error){chatStatus.textContent=error.message||'Could not create a sticker from this photo.';}
+  finally{URL.revokeObjectURL(url);}
+};
+renderChatStickers();
 setInterval(async()=>{
   if(chatPolling||!current||document.hidden||chatEl('chat').hidden)return;
   chatPolling=true;

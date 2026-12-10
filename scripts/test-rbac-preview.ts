@@ -154,12 +154,27 @@ async function main() {
     const files = new FormData()
     files.append('file',new File(['test attachment'],'test.txt'))
     files.append('file',new File(['row,value'],'report.csv'))
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRuoAAAAASUVORK5CYII=','base64')
+    files.append('file',new File([png],'photo.png',{type:'image/png'}))
+    files.append('file',new File(['<html>invalid preview</html>'],'invalid.png',{type:'image/png'}))
     const upload = await connect(sessions[0],'messages/'+b.id+'/attachments',files)
     assert.equal(upload.status,201,await upload.clone().text())
     const sentWithFiles = (await (await connect(sessions[1],'messages/'+a.id)).json())[0]
     assert.equal(sentWithFiles.body,'')
-    assert.deepEqual(sentWithFiles.attachments.map((file: {name:string})=>file.name),['test.txt','report.csv'])
+    assert.deepEqual(sentWithFiles.attachments.map((file: {name:string})=>file.name),['test.txt','report.csv','photo.png','invalid.png'])
     const attachment = 'attachments/'+sentWithFiles.id+'/'+sentWithFiles.attachments[0].id
+    const photo = 'attachments/'+sentWithFiles.id+'/'+sentWithFiles.attachments[2].id+'?view=inline'
+    const preview = await connect(sessions[1],photo)
+    assert.equal(preview.headers.get('content-type'),'image/png')
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()),png)
+    assert.equal((await connect(managerSession,photo)).status,404)
+    const invalid = 'attachments/'+sentWithFiles.id+'/'+sentWithFiles.attachments[3].id+'?view=inline'
+    assert.equal((await connect(sessions[1],invalid)).status,404)
+    const range = await app.request('http://localhost:8788/api/connect/'+photo,{
+      headers:{cookie:'nhih_session='+sessions[1],range:'bytes=0-7'},
+    })
+    assert.equal(range.status,206)
+    assert.deepEqual(Buffer.from(await range.arrayBuffer()),png.subarray(0,8))
     assert.equal(await (await connect(sessions[1],attachment)).text(),'test attachment')
     assert.equal((await connect(managerSession,attachment)).status,404)
     assert.equal((await connect(sessions[1],'message-actions/forward',{peer:inviter,ids:[sentWithFiles.id]})).status,200)
