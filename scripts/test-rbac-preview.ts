@@ -142,6 +142,36 @@ async function main() {
     assert.equal((await history(sessions[0],b.id))[0].id,reply.id)
     await markRead(sessions[0],b.id,reply.id)
     assert.equal((await directory(sessions[0])).find(x=>x.id===b.id)?.unread,0)
+    const connect = (session: string, path: string, body?: FormData | object) => {
+      const multipart = body instanceof FormData
+      return app.request('http://localhost:8788/api/connect/'+path,{
+        method:body ? 'POST' : 'GET',
+        headers:{origin:'http://localhost:8788',cookie:'nhih_session='+session,
+          ...(multipart ? {} : {'content-type':'application/json'})},
+        body:multipart ? body : body && JSON.stringify(body),
+      })
+    }
+    const files = new FormData()
+    files.append('file',new File(['test attachment'],'test.txt'))
+    files.append('file',new File(['row,value'],'report.csv'))
+    const upload = await connect(sessions[0],'messages/'+b.id+'/attachments',files)
+    assert.equal(upload.status,201,await upload.clone().text())
+    const sentWithFiles = (await (await connect(sessions[1],'messages/'+a.id)).json())[0]
+    assert.equal(sentWithFiles.body,'')
+    assert.deepEqual(sentWithFiles.attachments.map((file: {name:string})=>file.name),['test.txt','report.csv'])
+    const attachment = 'attachments/'+sentWithFiles.id+'/'+sentWithFiles.attachments[0].id
+    assert.equal(await (await connect(sessions[1],attachment)).text(),'test attachment')
+    assert.equal((await connect(managerSession,attachment)).status,404)
+    assert.equal((await connect(sessions[1],'message-actions/forward',{peer:inviter,ids:[sentWithFiles.id]})).status,200)
+    const forwarded = (await (await connect(managerSession,'messages/'+b.id)).json())[0]
+    assert.equal(await (await connect(managerSession,'attachments/'+forwarded.id+'/'+forwarded.attachments[0].id)).text(),'test attachment')
+    assert.equal((await connect(sessions[1],'message-actions/delete',{ids:[sentWithFiles.id]})).status,200)
+    assert.equal((await connect(sessions[1],attachment)).status,404)
+    assert.equal((await connect(sessions[0],attachment)).status,200)
+    await db.query('DELETE FROM direct_messages WHERE id=ANY($1::bigint[])',[ [sentWithFiles.id,forwarded.id] ])
+    await db.query('DELETE FROM direct_message_uploads WHERE id=ANY($1::uuid[])',[
+      sentWithFiles.attachments.map((file: {id:string})=>file.id),
+    ])
     await logout(sessions[0])
     let revoked=false
     try{await identity(sessions[0])}catch{revoked=true}

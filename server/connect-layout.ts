@@ -533,6 +533,11 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 .workspace #messagesPanel #conversation {height:clamp(220px,44vh,490px);max-height:none;min-height:0;overflow:auto;border-block:1px solid var(--connect-line);padding-block:8px;}
 .chat-day {text-align:center;color:var(--connect-muted);font-size:.74rem;}
 .workspace #messagesPanel .composer {margin-top:10px;align-items:end;gap:6px;}
+.workspace #chatAttach {display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;}
+.chat-attachment-draft {display:flex;flex-wrap:wrap;gap:6px;padding-top:8px;}
+.chat-attachment-draft > div {padding:3px 6px;border:1px solid var(--connect-line);border-radius:8px;overflow-wrap:anywhere;}
+.workspace #messagesPanel .chat-attachment-draft button {margin:0;padding:2px 7px;}
+.chat-attachment-link {display:block;overflow-wrap:anywhere;padding:6px 0;text-decoration:underline;}
 .workspace #messagesPanel .composer textarea {min-width:0;}
 .workspace #messagesPanel .emojirow {display:flex;gap:5px;flex-wrap:wrap;}
 .workspace #messagesPanel .chat-details .chat-person {padding:10px 0;}

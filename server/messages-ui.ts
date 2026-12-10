@@ -26,8 +26,11 @@ export const messagesMarkup = `
         <div id="conversation" aria-live="polite"></div>
         <div class="reply-preview" id="messageReplyPreview" hidden><span id="messageReplyText"></span><button type="button" id="cancelMessageReply">Cancel reply</button></div>
         <div id="emojirow" class="emojirow" hidden></div>
+        <div id="chatAttachmentDraft" class="chat-attachment-draft" aria-label="Attachments to send" hidden></div>
         <form class="composer" id="staffMessageForm">
-          <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2" required></textarea>
+          <input type="file" id="chatAttachmentPicker" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg,.webp,.gif,.heic,.heif">
+          <button type="button" id="chatAttach" aria-label="Attach files" title="Attach files"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20.7 11.5-8.8 8.8a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.6 3.6 0 0 1 5.1 5.1l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.2-8.2"/></svg></button>
+          <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2"></textarea>
           <button type="button" id="emoji" aria-label="Choose emoji">☺</button><button id="send">Send</button>
         </form>
         <details id="directCallHistory" hidden><summary>Recent calls</summary><div id="directCallHistoryList"></div></details>
@@ -54,21 +57,25 @@ const chatStatus=chatEl('chatStatus');
 let peopleList=[], selectedPeer='', chatFilter='all', chatPolling=false, chatSelection=0;
 let currentMessages=[], replyMessage, selectingMessages=false, selectedMessages=new Set(), forwardIds=[];
 let chatSignature='', renderedPeopleSignature='';
-const chatDrafts=new Map();
+const chatDrafts=new Map(), chatAttachmentDrafts=new Map();
+const chatFileSizes=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const chatTime=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Freetown'});
 const chatDay=new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Africa/Freetown'});
 
 async function chatRequest(path,body) {
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),10000);
+  const multipart=body instanceof FormData;
+  const timeout=setTimeout(()=>controller.abort(),multipart?90000:10000);
   try {
     const r=await fetch('/api/connect/'+path,{
-      method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
-      signal:controller.signal,body:body===undefined?undefined:JSON.stringify(body)
+      method:body===undefined?'GET':'POST',headers:multipart?undefined:{'Content-Type':'application/json'},cache:'no-store',
+      signal:controller.signal,body:multipart||body===undefined?body:JSON.stringify(body)
     });
-    const data=await r.json();
-    if(!r.ok)throw Object.assign(Error(data.error||'Messaging request failed'),{status:r.status});
-    return data;
+    if(!r.ok){
+      const data=await r.json().catch(()=>({}));
+      throw Object.assign(Error(data.error||'Messaging request failed'),{status:r.status});
+    }
+    return await r.json();
   } catch(error){
     if(error.name==='AbortError')throw Error('The request timed out. Check the conversation before retrying.');
     throw error;
@@ -135,7 +142,7 @@ function chatActionButton(label,action) {
 function setMessageReply(message){
   replyMessage=message;
   chatEl('messageReplyPreview').hidden=!message;
-  chatEl('messageReplyText').textContent=message?'Replying to: '+message.body.slice(0,160):'';
+  chatEl('messageReplyText').textContent=message?'Replying to: '+(message.body||message.attachments?.[0]?.name||'Attachment').slice(0,160):'';
   if(message)chatEl('message').focus();
 }
 chatEl('cancelMessageReply').onclick=()=>setMessageReply(undefined);
@@ -260,7 +267,7 @@ async function loadConversation() {
       row.dataset.messageId=message.id;
       const check=document.createElement('input');
       check.type='checkbox';
-      check.setAttribute('aria-label','Select message: '+message.body.slice(0,50));
+      check.setAttribute('aria-label','Select message: '+(message.body||message.attachments?.[0]?.name||'Attachment').slice(0,50));
       check.onchange=()=>{
         if(check.checked)selectedMessages.add(message.id);else selectedMessages.delete(message.id);
         showSelection();
@@ -277,7 +284,8 @@ async function loadConversation() {
         quote.textContent=message.reply_excerpt;
         bubble.append(quote);
       }
-      bubble.append(document.createTextNode(message.body));
+      if(message.body)bubble.append(document.createTextNode(message.body));
+      for(const file of message.attachments||[])bubble.append(chatAttachmentLink(message.id,file));
       const stamp=document.createElement('small');
       stamp.textContent=chatTime.format(new Date(message.created_at))+(mine?(message.read_at?' · Read':' · Sent'):'');
       bubble.append(stamp);
@@ -308,15 +316,15 @@ async function refreshSharedChatFiles(peer) {
   const list=chatEl('chatSharedFiles');
   list.replaceChildren(paragraph('Loading shared files…'));
   try{
-    const files=await chatRequest('shared-files/'+peer);
+    const [files,attachments]=await Promise.all([chatRequest('shared-files/'+peer),chatRequest('attachments/'+peer)]);
     if(peer!==selectedPeer)return;
     list.replaceChildren(...files.map(file=>{
       const link=document.createElement('a');
       link.href='/api/account/personal-files/'+encodeURIComponent(file.id)+'/download';
       link.textContent=file.name;
       return link;
-    }));
-    if(!files.length)list.append(paragraph('No files shared in this conversation.'));
+    }),...attachments.map(file=>chatAttachmentLink(file.message_id,file)));
+    if(!files.length&&!attachments.length)list.append(paragraph('No files shared in this conversation.'));
   }catch(error){if(peer===selectedPeer)list.replaceChildren(paragraph(error.message));}
 }
 function toggleChatDetails(open){
@@ -334,6 +342,7 @@ async function selectConversation(person){
     chatEl('message').value=chatDrafts.get(person.id)||'';
   }
   selectedPeer=person.id;
+  renderChatAttachmentDraft();
   callRender();
   chatSignature='';
   chatEl('conversation').dataset.latest='';
@@ -368,19 +377,82 @@ async function openConversations(account) {
     if(match)await selectConversation(match);
   }catch(error){chatStatus.textContent=error.message;}
 }
+function chatAttachmentLink(message,file){
+  const link=document.createElement('a');
+  link.className='chat-attachment-link';
+  link.href='/api/connect/attachments/'+encodeURIComponent(message)+'/'+encodeURIComponent(file.id);
+  link.textContent=file.name+' · '+chatFileSizes.format(file.size/1024)+' KB';
+  link.setAttribute('aria-label','Download '+file.name);
+  return link;
+}
+function renderChatAttachmentDraft(){
+  const draft=chatEl('chatAttachmentDraft');
+  const files=chatAttachmentDrafts.get(selectedPeer)||[];
+  draft.hidden=!files.length;
+  draft.replaceChildren(...files.map((file,index)=>{
+    const chip=document.createElement('div');
+    const remove=document.createElement('button');
+    remove.type='button';
+    remove.textContent='×';
+    remove.setAttribute('aria-label','Remove '+file.name);
+    remove.onclick=()=>{
+      if(chatEl('send').disabled)return;
+      const remaining=files.filter((_,position)=>position!==index);
+      if(remaining.length)chatAttachmentDrafts.set(selectedPeer,remaining);
+      else chatAttachmentDrafts.delete(selectedPeer);
+      renderChatAttachmentDraft();
+    };
+    chip.append(document.createTextNode(file.name+' '),remove);
+    return chip;
+  }));
+}
+chatEl('chatAttach').onclick=()=>chatEl('chatAttachmentPicker').click();
+chatEl('chatAttachmentPicker').onchange=event=>{
+  const files=[...(chatAttachmentDrafts.get(selectedPeer)||[]),...event.target.files];
+  event.target.value='';
+  if(!selectedPeer||!files.length)return;
+  if(files.length>5||files.reduce((total,file)=>total+file.size,0)>15*1024*1024){
+    chatStatus.textContent='Choose up to five files totalling 15 MB per message.';
+    return;
+  }
+  if(files.some(file=>!file.size||!/\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|gif|heic|heif)$/i.test(file.name))){
+    chatStatus.textContent='Choose non-empty images, PDFs, Office documents, CSV or text files.';
+    return;
+  }
+  chatAttachmentDrafts.set(selectedPeer,files);
+  chatStatus.textContent='';
+  renderChatAttachmentDraft();
+};
 chatEl('staffMessageForm').onsubmit=async event=>{
   event.preventDefault();
   const peer=selectedPeer,input=chatEl('message'),body=input.value.trim();
-  if(!peer||!body)return;
-  event.submitter.disabled=true;
+  const files=chatAttachmentDrafts.get(peer);
+  if(!peer||(!body&&!files?.length)||chatEl('send').disabled)return;
+  const replyTo=replyMessage?.id;
+  chatEl('send').disabled=true;
+  chatEl('chatAttach').disabled=true;
   try{
-    await chatRequest('messages/'+peer,{body,replyTo:replyMessage?.id});
+    if(files?.length){
+      const form=new FormData();
+      form.set('body',body);
+      if(replyTo)form.set('replyTo',replyTo);
+      for(const file of files)form.append('file',file);
+      chatStatus.textContent='Sending attachments…';
+      await chatRequest('messages/'+peer+'/attachments',form);
+      const draft=chatAttachmentDrafts.get(peer);
+      if(draft===files)chatAttachmentDrafts.delete(peer);
+      if(selectedPeer===peer){
+        chatStatus.textContent='';
+        renderChatAttachmentDraft();
+        if(!chatEl('chatDetails').hidden)void refreshSharedChatFiles(peer);
+      }
+    }else await chatRequest('messages/'+peer,{body,replyTo});
     if(selectedPeer===peer)setMessageReply(undefined);
     if(selectedPeer===peer&&input.value.trim()===body)input.value='';
     if(chatDrafts.get(peer)?.trim()===body)chatDrafts.delete(peer);
     await Promise.all([refreshChatDirectory(),loadConversation()]);
   }catch(error){chatStatus.textContent=error.message;}
-  finally{event.submitter.disabled=false;}
+  finally{chatEl('send').disabled=false;chatEl('chatAttach').disabled=false;}
 };
 for(const emoji of ['😀','😂','😊','❤️','👍','👏','🙌','✅']){
   const button=document.createElement('button');

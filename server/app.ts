@@ -1,3 +1,4 @@
+import { bodyLimit } from 'hono/body-limit'
 import { sendInvitationEmail } from './invitation-email'
 import type { Context } from 'hono'
 import { Hono } from 'hono'
@@ -632,6 +633,38 @@ api.post('/connect/messages/:peer',async c=>{
   const body=await readBody(c,z.object({body:z.string().trim().min(1).max(4000),replyTo:chatMessageId.optional()}).strict())
   return c.json(await chat.send(getCookie(c,'nhih_session')??'',c.req.param('peer'),body.body,body.replyTo),201)
 })
+api.post('/connect/messages/:peer/attachments',bodyLimit({
+  maxSize:chat.maxAttachmentBytes + 65536,
+  onError:c=>c.json({error:'Attachments can total up to 15 MB per message'},413),
+}),async c=>{
+  const token = getCookie(c,'nhih_session') ?? ''
+  await chat.requireAccount(token)
+  const form = await c.req.formData().catch(() => null)
+  if (!form) throw new HttpError(400,'Choose attachments to send')
+  const parsed = z.object({body:z.string().trim().max(4000),replyTo:chatMessageId.optional()})
+    .safeParse({body:form.get('body') ?? '',replyTo:form.get('replyTo') ?? undefined})
+  if (!parsed.success) throw new HttpError(400,'Invalid message')
+  const attachments = await chat.readAttachments(form.getAll('file'))
+  return c.json(await chat.send(token,c.req.param('peer'),parsed.data.body,parsed.data.replyTo,attachments),201)
+})
+
+api.get('/connect/attachments/:peer',async c=>c.json(await chat.conversationAttachments(
+  getCookie(c,'nhih_session') ?? '',c.req.param('peer'))))
+
+api.get('/connect/attachments/:message/:upload',async c=>{
+  const message = chatMessageId.safeParse(c.req.param('message'))
+  const upload = z.string().uuid().safeParse(c.req.param('upload'))
+  if (!message.success || !upload.success) throw new HttpError(404,'Attachment unavailable')
+  const file = await chat.downloadAttachment(getCookie(c,'nhih_session') ?? '',message.data,upload.data)
+  const filename = encodeURIComponent(file.name).replace(/['()*]/g,char=>'%' + char.charCodeAt(0).toString(16))
+  return new Response(new Uint8Array(file.content),{headers:{
+    'Content-Type':'application/octet-stream',
+    'Content-Disposition':"attachment; filename*=UTF-8''" + filename,
+    'Cache-Control':'private, no-store',
+    'X-Content-Type-Options':'nosniff',
+  }})
+})
+
 api.post('/connect/read/:peer',async c=>{
   const body=await readBody(c,z.object({through:z.string().regex(/^[1-9][0-9]{0,17}$/)}).strict())
   await chat.markRead(getCookie(c,'nhih_session')??'',c.req.param('peer'),body.through)
