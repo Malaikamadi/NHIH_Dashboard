@@ -37,11 +37,11 @@ export const staffProfileMarkup = `
   <div class="profile-section-head"><h3>Account &amp; Security</h3></div>
   <div class="profile-padded">
     <dl><div><dt>Username</dt><dd id="profileUsername"></dd></div><div><dt>Functional groups</dt><dd id="personalGroups"></dd></div></dl>
-    <form id="staffPasswordForm">
+    <form id="staffPasswordForm" novalidate>
       <h4>Change password</h4>
-      <label>Current password<input id="currentStaffPassword" type="password" autocomplete="current-password" maxlength="1024" required></label>
-      <label>New password<input id="newStaffPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
-      <label>Confirm new password<input id="confirmStaffPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+      <label>Current password<input id="currentStaffPassword" type="password" autocomplete="current-password" maxlength="1024" required></label><p id="currentStaffPasswordError" class="credential-field-error" hidden></p>
+      <label>New password<input id="newStaffPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label><p id="newStaffPasswordError" class="credential-field-error" hidden></p>
+      <label>Confirm new password<input id="confirmStaffPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label><p id="confirmStaffPasswordError" class="credential-field-error" hidden></p>
       <p>Changing your password signs out your other sessions.</p>
       <button>Change password</button><p id="staffPasswordStatus" role="status"></p>
     </form>
@@ -231,17 +231,36 @@ profileForm.onsubmit=async event=>{
   } catch(error) {profileStatus.textContent=error.message;}
   finally {profileBusy=false;actions.forEach(button=>{button.disabled=false;});}
 };
+const changePasswordFields=['currentStaffPassword','newStaffPassword','confirmStaffPassword'];
+const changePasswordFeedback=credentialFeedback(changePasswordFields,prefEl('staffPasswordStatus'));
+prefEl('newStaffPassword').addEventListener('input',()=>changePasswordFeedback.clearMatchingError('confirmStaffPassword','New passwords do not match.'));
 prefEl('staffPasswordForm').onsubmit=async event=>{
   event.preventDefault();
-  const status=prefEl('staffPasswordStatus');
-  const password=prefEl('newStaffPassword').value;
-  if (password!==prefEl('confirmStaffPassword').value){status.textContent='New passwords do not match.';return;}
-  event.submitter.disabled=true;
+  const button=event.submitter;
+  if(button.disabled)return;
+  const [current,password,confirmation]=changePasswordFields.map(id=>prefEl(id).value);
+  const errors={};
+  if(!current)errors.currentStaffPassword='Enter your current password.';
+  else if(credentialBytes(current)>1024)errors.currentStaffPassword='Enter a valid current password.';
+  if(!password)errors.newStaffPassword='Enter a new password.';
+  else if(password.length<12)errors.newStaffPassword='Use at least 12 characters.';
+  else if(credentialBytes(password)>1024)errors.newStaffPassword='Enter a shorter password.';
+  if(!confirmation)errors.confirmStaffPassword='Confirm your new password.';
+  else if(password!==confirmation)errors.confirmStaffPassword='New passwords do not match.';
+  changePasswordFeedback.setStatus('');
+  changePasswordFeedback.showErrors(errors);
+  if(Object.keys(errors).length)return;
+  button.disabled=true;
   try {
-    await request('profile/password',{current:prefEl('currentStaffPassword').value,password});
+    await request('profile/password',{current,password});
     event.target.reset();
-    status.textContent='Password updated. Other sessions have been signed out.';
-  } catch(error) {status.textContent=error.message;}
-  finally {event.submitter.disabled=false;}
+    changePasswordFeedback.setStatus('Password updated. Other sessions have been signed out.');
+  }catch(error){
+    if(error.status===400&&error.message==='Current password is incorrect'&&prefEl('currentStaffPassword').value===current)
+      changePasswordFeedback.showErrors({currentStaffPassword:'Current password is incorrect.'});
+    else if(error.status===400&&error.message==='Choose a different password'&&prefEl('newStaffPassword').value===password)
+      changePasswordFeedback.showErrors({newStaffPassword:'Choose a password different from your current password.'});
+    else changePasswordFeedback.setStatus(error.message,true);
+  }finally{button.disabled=false;}
 };
 `

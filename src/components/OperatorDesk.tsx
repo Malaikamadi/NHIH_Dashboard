@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { clearOperatorCode, isOperatorUnlocked } from '../access'
 import { unlockOperator } from '../api'
 import { AdminPanel } from './AdminPanel'
@@ -16,6 +16,7 @@ function goDashboard() {
 }
 
 export function OperatorDesk() {
+  const accessCodeField = useRef<HTMLInputElement>(null)
   const [compact, setCompact] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [unlocked, setUnlocked] = useState(isOperatorUnlocked)
@@ -94,14 +95,22 @@ export function OperatorDesk() {
           </p>
           <form
             className="admin-form"
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault()
+              if (busy) return
+              if (!code.trim()) {
+                setError('Enter your access code.')
+                accessCodeField.current?.focus()
+                return
+              }
               setBusy(true)
               setError('')
               const ok = await unlockOperator(code.trim())
               setBusy(false)
               if (!ok) {
                 setError('That access code is not valid.')
+                accessCodeField.current?.focus()
                 return
               }
               setUnlocked(true)
@@ -110,14 +119,21 @@ export function OperatorDesk() {
             <label>
               Access code
               <input
+                ref={accessCodeField}
                 type="password"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'operator-code-error' : undefined}
                 autoComplete="current-password"
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
+                readOnly={busy}
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  setError('')
+                }}
                 required
               />
             </label>
-            {error && <p className="warn-text">{error}</p>}
+            {error && <p id="operator-code-error" className="warn-text" role="alert">{error}</p>}
             <button type="submit" className="primary-btn" disabled={busy}>
               {busy ? 'Checking…' : 'Unlock desk'}
             </button>

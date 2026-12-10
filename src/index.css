@@ -2034,6 +2034,15 @@ button { cursor: pointer; }
   display: grid;
   gap: 12px;
 }
+.operator-lock input[aria-invalid=true] {
+  border-color: #e16a70;
+  box-shadow: 0 0 0 1px #e16a70;
+}
+.operator-lock input[aria-invalid=true]:focus-visible {
+  outline: 2px solid #e16a70;
+  outline-offset: 2px;
+}
+.operator-lock #operator-code-error { color: var(--danger, #b0262b); }
 .operator-lock h1 { margin: 0; }
 .operator-lock p { color: var(--muted); margin: 0; line-height: 1.45; }
 
