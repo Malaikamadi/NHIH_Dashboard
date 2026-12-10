@@ -71,7 +71,7 @@ function roomSignals(room: string) {
   return audioSignals.get(room) ?? new Map<string, AudioSignal>()
 }
 
-function iceServers() {
+export function iceServers() {
   const configured = process.env.NHIH_LIVE_ROOM_ICE_SERVERS
   if (configured) {
     try {
