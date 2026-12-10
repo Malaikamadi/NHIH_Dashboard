@@ -3,16 +3,17 @@ import { staffIcon } from './staff-home-ui'
 export const messagesMarkup = `
 <article class="tile" id="messagesPanel" hidden>
   <div class="connect-feature-hero"><span class="feature-icon">${staffIcon('messages')}</span><div><h2>Messages</h2><p>Private conversations with your colleagues.</p></div><dl><div><dd id="chatContactsCount">—</dd><dt>Contacts</dt></div><div><dd id="chatActiveCount">—</dd><dt>Active chats</dt></div><div><dd id="chatUnreadCount">—</dd><dt>Unread</dt></div></dl></div>
-  <section id="chat" hidden>
+  <section id="chat" data-phone-view="list" hidden>
     <div class="chatlayout">
       <aside class="chatlist">
         <div class="chat-panel-heading"><h3>Conversations</h3><button type="button" id="newStaffMessage">New message</button></div>
         <input id="searchPeople" type="search" placeholder="Search conversations" aria-label="Search conversations">
         <div class="feature-tabs" aria-label="Message filters"><button type="button" id="chatAll" aria-pressed="true">All</button><button type="button" id="chatUnread" aria-pressed="false">Unread</button></div>
+        <p id="chatListStatus" role="status"></p>
         <div id="people"></div>
       </aside>
       <div class="chatmain">
-        <div class="chat-panel-heading"><div class="chat-person"><span class="chat-avatar" id="chatAvatar" aria-hidden="true"></span><div><h3 id="chatName">Select a colleague</h3><span id="chatRole"></span></div></div>
+        <div class="chat-panel-heading"><button type="button" id="chatBack" aria-label="Back to conversations" title="Back to conversations">‹</button><div class="chat-person"><span class="chat-avatar" id="chatAvatar" aria-hidden="true"></span><div><h3 id="chatName">Select a colleague</h3><span id="chatRole"></span></div></div>
           <div class="chat-header-actions">
             <button type="button" id="directCallStart" aria-label="Start voice call" title="Start voice call" hidden disabled>${staffIcon('phone')}</button>
             <button type="button" id="chatDetailsToggle" aria-label="Conversation details" title="Conversation details" aria-controls="chatDetails" aria-expanded="false" disabled>${staffIcon('more')}</button>
@@ -23,6 +24,7 @@ export const messagesMarkup = `
           <button type="button" id="forwardSelectedMessages">Forward</button><button type="button" id="deleteSelectedMessages">Delete for me</button>
           <button type="button" id="cancelMessageSelection">Cancel</button>
         </div>
+        <p id="chatLoadStatus" role="status"></p>
         <div id="conversation" aria-live="polite"></div>
         <div class="reply-preview" id="messageReplyPreview" hidden><span id="messageReplyText"></span><button type="button" id="cancelMessageReply">Cancel reply</button></div>
         <div id="chatAttachmentDraft" class="chat-attachment-draft" aria-label="Attachments to send" hidden></div>
@@ -47,17 +49,17 @@ export const messagesMarkup = `
             <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2"></textarea>
             <button type="button" id="emoji" aria-label="Emoji and stickers" aria-expanded="false" title="Emoji and stickers">☺</button>
             <button type="button" id="chatVoice" aria-label="Record a voice note" title="Record a voice note"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3"/></svg></button>
-            <button id="send">Send</button>
+            <button id="send" aria-label="Send"><span class="chat-send-text">Send</span><span class="chat-send-arrow" aria-hidden="true">➤</span></button>
           </form>
         </div>
-        <details id="directCallHistory" hidden><summary>Recent calls</summary><div id="directCallHistoryList"></div></details>
+        <div id="chatDesktopCalls"><details id="directCallHistory" hidden><summary>Recent calls</summary><div id="directCallHistoryList"></div></details></div>
         <p id="chatStatus" role="status"></p>
       </div>
       <aside class="chat-details" id="chatDetails" hidden>
         <div class="chat-panel-heading"><h3>Conversation details</h3><button type="button" id="closeChatDetails">Close</button></div>
         <div class="chat-person"><span id="chatDetailAvatar" class="chat-avatar" aria-hidden="true"></span><div><strong id="chatDetailName"></strong><p id="chatDetailRole"></p></div></div>
         <details open><summary>Shared files</summary><div id="chatSharedFiles"></div></details>
-        <details><summary>Members</summary><ul id="chatMembers"></ul></details>
+        <details><summary>Members</summary><ul id="chatMembers"></ul></details><div id="chatPhoneCalls"></div>
       </aside>
     </div>
   </section>
@@ -75,6 +77,16 @@ export const messagesMarkup = `
 export const messagesScript = String.raw`
 const chatEl=id=>document.getElementById(id);
 const chatStatus=chatEl('chatStatus');
+const chatPhone=matchMedia('(max-width:760px)');
+const phoneView=()=>chatEl('chat').dataset.phoneView;
+function showChatPhoneView(view){
+  chatEl('chat').dataset.phoneView=view;
+}
+function placeChatCallHistory(){
+  chatEl(chatPhone.matches?'chatPhoneCalls':'chatDesktopCalls').append(chatEl('directCallHistory'));
+}
+chatPhone.addEventListener('change',placeChatCallHistory);
+placeChatCallHistory();
 let peopleList=[], selectedPeer='', chatFilter='all', chatPolling=false, chatSelection=0;
 let currentMessages=[], replyMessage, selectingMessages=false, selectedMessages=new Set(), forwardIds=[];
 let chatSignature='', renderedPeopleSignature='';
@@ -275,9 +287,10 @@ document.addEventListener('click',event=>{
 
 async function loadConversation() {
   const peer=selectedPeer;
-  if(!peer)return;
+  if(!peer||(chatPhone.matches&&phoneView()==='list'))return;
   const rows=await chatRequest('messages/'+peer);
-  if(peer!==selectedPeer||chatEl('chat').hidden)return;
+  if(peer!==selectedPeer||chatEl('chat').hidden||(chatPhone.matches&&phoneView()==='list'))return;
+  chatEl('chatLoadStatus').textContent='';
   const box=chatEl('conversation');
   currentMessages=rows;
   const signature=JSON.stringify(rows.map(({read_at,...message})=>message));
@@ -371,10 +384,20 @@ async function refreshSharedChatFiles(peer) {
 function toggleChatDetails(open){
   chatEl('chatDetails').hidden=!open;
   chatEl('chatDetailsToggle').setAttribute('aria-expanded',String(open));
+  showChatPhoneView(open?'details':'thread');
   if(open&&selectedPeer)void refreshSharedChatFiles(selectedPeer);
+  if(chatPhone.matches)chatEl(open?'closeChatDetails':'chatDetailsToggle').focus();
 }
 chatEl('chatDetailsToggle').onclick=()=>toggleChatDetails(chatEl('chatDetails').hidden);
 chatEl('closeChatDetails').onclick=()=>toggleChatDetails(false);
+chatEl('chatBack').onclick=()=>{
+  closeChatPopovers();
+  stopChatVoice(false);
+  toggleChatDetails(false);
+  showChatPhoneView('list');
+  const active=chatEl('people').querySelector('.selected');
+  (active||chatEl('newStaffMessage')).focus();
+};
 async function selectConversation(person){
   if(selectedPeer!==person.id){
     closeChatPopovers();
@@ -385,6 +408,13 @@ async function selectConversation(person){
     chatEl('message').value=chatDrafts.get(person.id)||'';
   }
   selectedPeer=person.id;
+  if(chatPhone.matches){
+    toggleChatDetails(false);
+    showChatPhoneView('thread');
+    chatEl('chatBack').focus();
+  }
+  currentMessages=[];
+  chatEl('chatLoadStatus').textContent='';
   renderChatAttachmentDraft();
   callRender();
   chatSignature='';
@@ -401,11 +431,12 @@ async function selectConversation(person){
   chatStatus.textContent='';
   renderPeople();
   if(!chatEl('chatDetails').hidden)void refreshSharedChatFiles(person.id);
-  try{await loadConversation();}catch(error){if(selectedPeer===person.id)chatStatus.textContent=error.message;}
+  try{await loadConversation();}catch(error){if(selectedPeer===person.id)chatEl('chatLoadStatus').textContent='Could not load messages. Reconnecting…';}
 }
 async function refreshChatDirectory() {
   const list=await chatRequest('directory');
   if(chatEl('chat').hidden)return;
+  chatEl('chatListStatus').textContent='';
   peopleList=list.slice().sort((a,b)=>(b.last_message_at||'').localeCompare(a.last_message_at||''));
   renderPeople();
 }
@@ -413,12 +444,18 @@ async function openConversations(account) {
   const generation=++chatSelection;
   chatEl('chat').hidden=false;
   chatEl('staffMessageForm').hidden=!selectedPeer;
+  if(chatPhone.matches&&!account){
+    toggleChatDetails(false);
+    showChatPhoneView('list');
+  }
   try{
     await refreshChatDirectory();
     if(generation!==chatSelection||chatEl('chat').hidden)return;
-    const match=peopleList.find(person=>person.id===(account||selectedPeer))||peopleList.find(person=>person.last_message_at);
+    if(chatPhone.matches&&!account)return;
+    const match=peopleList.find(person=>person.id===(account||selectedPeer))||
+      (!chatPhone.matches&&peopleList.find(person=>person.last_message_at));
     if(match)await selectConversation(match);
-  }catch(error){chatStatus.textContent=error.message;}
+  }catch(error){chatEl('chatListStatus').textContent='Could not load conversations. Reconnecting…';}
 }
 function chatAttachmentLink(message,file){
   const link=document.createElement('a');
@@ -780,8 +817,15 @@ renderChatStickers();
 setInterval(async()=>{
   if(chatPolling||!current||document.hidden||chatEl('chat').hidden)return;
   chatPolling=true;
-  try{await Promise.all([refreshChatDirectory(),loadConversation()]);}
-  catch(error){chatStatus.textContent=error.message;}
-  finally{chatPolling=false;}
+  try{
+    await Promise.allSettled([
+      refreshChatDirectory().catch(()=>{
+        if(!peopleList.length)chatEl('chatListStatus').textContent='Could not load conversations. Reconnecting…';
+      }),
+      loadConversation().catch(()=>{
+        if(!currentMessages.length)chatEl('chatLoadStatus').textContent='Could not load messages. Reconnecting…';
+      }),
+    ]);
+  }finally{chatPolling=false;}
 },3000);
 `
