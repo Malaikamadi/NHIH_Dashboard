@@ -478,7 +478,7 @@ function staffPageHeaders(c: Context, googleEnabled = false) {
   const googleConnections = googleEnabled ? ' https://accounts.google.com https://gmail.googleapis.com https://www.googleapis.com' : ''
   const googleFrames = googleEnabled ? 'https://accounts.google.com https://docs.google.com https://drive.google.com' : "'none'"
   const googleStyles = googleEnabled ? ' https://accounts.google.com' : ''
-  c.header('Content-Security-Policy', `default-src 'none'; script-src 'unsafe-inline'${googleScripts}; style-src 'unsafe-inline'${googleStyles}; connect-src 'self'${googleConnections}; frame-src ${googleFrames}; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`)
+  c.header('Content-Security-Policy', `default-src 'none'; script-src 'unsafe-inline'${googleScripts}; style-src 'unsafe-inline'${googleStyles}; connect-src 'self'${googleConnections}; frame-src ${googleFrames}; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`)
 }
 for (const [path,activate] of [['/account/activation',true],['/account/sign-in',false]] as const) {
   api.get(path,c=>{
@@ -657,12 +657,35 @@ api.get('/connect/attachments/:message/:upload',async c=>{
   if (!message.success || !upload.success) throw new HttpError(404,'Attachment unavailable')
   const file = await chat.downloadAttachment(getCookie(c,'nhih_session') ?? '',message.data,upload.data)
   const filename = encodeURIComponent(file.name).replace(/['()*]/g,char=>'%' + char.charCodeAt(0).toString(16))
-  return new Response(new Uint8Array(file.content),{headers:{
-    'Content-Type':'application/octet-stream',
-    'Content-Disposition':"attachment; filename*=UTF-8''" + filename,
+  const inline = c.req.query('view') === 'inline'
+  const type = inline ? chat.attachmentMediaType(file) : null
+  if (inline && !type) throw new HttpError(404,'Preview unavailable')
+  const headers = new Headers({
+    'Content-Type':type ?? 'application/octet-stream',
+    'Content-Disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''" + filename,
     'Cache-Control':'private, no-store',
     'X-Content-Type-Options':'nosniff',
-  }})
+    'Content-Security-Policy':"default-src 'none'; sandbox",
+  })
+  const length = file.content.length
+  if (type) {
+    headers.set('Accept-Ranges','bytes')
+    const range = c.req.header('range')
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range)
+      const start = match?.[1] ? Number(match[1]) : Math.max(0,length-Number(match?.[2]))
+      const end = match?.[1] && match[2] ? Math.min(length-1,Number(match[2])) : length-1
+      if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start>end || start>=length) {
+        headers.set('Content-Range','bytes */'+length)
+        return new Response(null,{status:416,headers})
+      }
+      headers.set('Content-Range','bytes '+start+'-'+end+'/'+length)
+      headers.set('Content-Length',String(end-start+1))
+      return new Response(new Uint8Array(file.content.subarray(start,end+1)),{status:206,headers})
+    }
+  }
+  headers.set('Content-Length',String(length))
+  return new Response(new Uint8Array(file.content),{headers})
 })
 
 api.post('/connect/read/:peer',async c=>{
