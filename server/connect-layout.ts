@@ -725,4 +725,10 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 #inviteForm .invite-actions button,#copyInvite {width:auto;min-height:44px;margin:0;}
 #inviteResult {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;margin-top:16px;border:1px solid var(--connect-line);border-radius:10px;}
 #copyInvite {background:var(--connect-paper);color:var(--connect-ink);border-color:var(--connect-line);}
+
+.chat-header-actions {display:flex;align-items:center;gap:8px;flex:none;}
+#chat .chat-header-actions button {display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;}
+#chat .chat-header-actions .staff-icon {width:20px;height:20px;}
+#chat #chatDetailsToggle {color:var(--connect-ink);background:var(--connect-paper);border-color:var(--connect-line);}
+#chat #chatDetailsToggle[aria-expanded=true] {color:var(--connect-accent);background:var(--connect-bg,var(--connect-paper));}
 `

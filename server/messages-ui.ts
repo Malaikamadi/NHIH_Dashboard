@@ -13,7 +13,10 @@ export const messagesMarkup = `
       </aside>
       <div class="chatmain">
         <div class="chat-panel-heading"><div class="chat-person"><span class="chat-avatar" id="chatAvatar" aria-hidden="true"></span><div><h3 id="chatName">Select a colleague</h3><span id="chatRole"></span></div></div>
-          <div class="files-controls"><button type="button" id="directCallStart" hidden disabled>Call</button><button type="button" id="chatDetailsToggle" aria-controls="chatDetails" aria-expanded="false" disabled>Details</button></div>
+          <div class="chat-header-actions">
+            <button type="button" id="directCallStart" aria-label="Start voice call" title="Start voice call" hidden disabled>${staffIcon('phone')}</button>
+            <button type="button" id="chatDetailsToggle" aria-label="Conversation details" title="Conversation details" aria-controls="chatDetails" aria-expanded="false" disabled>${staffIcon('more')}</button>
+          </div>
         </div>
         <div id="messageSelection" class="message-selection" hidden>
           <strong id="messageSelectedCount"></strong><button type="button" id="copySelectedMessages">Copy</button>
