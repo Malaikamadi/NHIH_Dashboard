@@ -3,3 +3,70 @@
 
 .staff-identity img.staff-avatar {object-fit:cover;flex-shrink:0;}
 .staff-about {overflow-wrap:anywhere;white-space:pre-wrap;}
+
+.staff-presence-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 22%);
+}
+
+.staff-presence-dialog::backdrop {
+  background: rgb(31 46 60 / 45%);
+}
+
+.staff-presence-dialog .staff-form {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 20px;
+}
+
+.staff-presence-dialog h2,
+.staff-presence-dialog p {
+  margin: 0;
+}
+
+.staff-presence-name {
+  color: #596575;
+}
+
+.staff-presence-dialog summary {
+  cursor: pointer;
+}
+
+.staff-presence-details {
+  display: grid;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.staff-presence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.staff-desk .staff-kpis > button {
+  background: white;
+  color: inherit;
+  border: 1px solid #e1ded6;
+  border-radius: 12px;
+  padding: 16px;
+  text-align: left;
+}
+
+.staff-desk .staff-kpis > button[aria-pressed=true] {
+  border-color: #263545;
+  background: #263545;
+  color: white;
+}
+
+.staff-return-overdue {
+  margin-inline-start: 6px;
+  background: #fce8e5;
+  color: #8c2d24;
+}
