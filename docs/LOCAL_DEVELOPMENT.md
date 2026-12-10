@@ -26,6 +26,16 @@ brew install postgresql@14
 brew services start postgresql@14
 ```
 
+### NHIH Connect file previews
+
+On the Ubuntu host, install LibreOffice Writer, Calc and Impress, Poppler, and the HEIC converter before releasing the viewer. The Docker image installs these dependencies during its build.
+
+```bash
+sudo apt-get install libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils libheif-examples fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation
+```
+
+The viewer renders Office files on the host. Install the fonts used by your original files if page breaks or text spacing differ.
+
 ## 2. Installing dependencies
 
 ```bash

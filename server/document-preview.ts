@@ -1,0 +1,123 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { HttpError } from './errors'
+
+const run = promisify(execFile)
+const formats = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])
+const maxPdfBytes = 30 * 1024 * 1024
+type PreviewDocument = { pdf: Buffer; pageCount: number }
+
+export function isPaged(extension: string) {
+  return formats.has(extension)
+}
+
+const documents = new Map<string, { expires: number; document: PreviewDocument }>()
+const conversions = new Map<string, Promise<PreviewDocument>>()
+let activePageRenders = 0
+
+export async function inTempDirectory<T>(operation: (directory: string) => Promise<T>) {
+  const directory = await mkdtemp(join(tmpdir(), 'nhih-document-'))
+  try {
+    return await operation(directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+async function convertDocument(extension: string, bytes: Buffer): Promise<PreviewDocument> {
+  return inTempDirectory(async directory => {
+    const pdfPath = join(directory, 'document.pdf')
+    const source = join(directory, 'document.' + extension)
+    await writeFile(source, bytes, { mode: 0o600 })
+    if (extension !== 'pdf') {
+      const profile = pathToFileURL(join(directory, 'profile')).href
+      let filter = 'pdf'
+      if (['ppt', 'pptx'].includes(extension)) {
+        filter = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
+      }
+      if (['xls', 'xlsx'].includes(extension)) {
+        filter = 'pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}'
+      }
+      await run('soffice', [
+        '-env:UserInstallation=' + profile, '--headless', '--norestore',
+        '--convert-to', filter, '--outdir', directory, source,
+      ], { timeout: 30000, cwd: directory })
+    }
+    if ((await stat(pdfPath)).size > maxPdfBytes) {
+      throw new HttpError(422, 'This document is too large to render in the viewer.')
+    }
+    const { stdout } = await run('pdfinfo', [pdfPath], {
+      timeout: 10000,
+      env: { ...process.env, LC_ALL: 'C' },
+    })
+    const pageCount = Number(stdout.match(/^Pages:\s+(\d+)\s*$/m)?.[1])
+    if (!Number.isSafeInteger(pageCount) || pageCount < 1) {
+      throw new HttpError(422, 'This document has no readable pages.')
+    }
+    return { pdf: extension === 'pdf' ? bytes : await readFile(pdfPath), pageCount }
+  })
+}
+
+export function getPreviewDocument(extension: string, bytes: Buffer) {
+  if (!isPaged(extension)) throw new HttpError(422, 'This file has no document pages.')
+  if (extension === 'pdf' && bytes.toString('ascii', 0, 5) !== '%PDF-') {
+    throw new HttpError(422, 'Invalid PDF file.')
+  }
+  const key = extension + ':' + createHash('sha256').update(bytes).digest('hex')
+  const now = Date.now()
+  for (const [id, entry] of documents) {
+    if (entry.expires <= now) documents.delete(id)
+  }
+  const hit = documents.get(key)
+  if (hit) {
+    documents.delete(key)
+    documents.set(key, hit)
+    return Promise.resolve(hit.document)
+  }
+  const pending = conversions.get(key)
+  if (pending) return pending
+  if (conversions.size >= 2) throw new HttpError(503, 'The viewer is busy. Open the preview again in a moment.')
+  const conversion = convertDocument(extension, bytes).then(document => {
+    if (documents.size >= 4) {
+      const oldest = documents.keys().next().value
+      if (oldest !== undefined) documents.delete(oldest)
+    }
+    documents.set(key, { expires: Date.now() + 5 * 60 * 1000, document })
+    return document
+  }).catch(error => {
+    if (error instanceof HttpError) throw error
+    if (error?.code === 'ENOENT' && error.path === 'soffice') {
+      throw new HttpError(503, 'Office preview is temporarily unavailable.')
+    }
+    throw new HttpError(422, 'This document could not be opened in the viewer.')
+  }).finally(() => conversions.delete(key))
+  conversions.set(key, conversion)
+  return conversion
+}
+
+export async function renderPreviewPage(document: PreviewDocument, page: number, scale = 2200) {
+  if (page > document.pageCount) throw new HttpError(404, 'Page unavailable.')
+  if (activePageRenders >= 4) throw new HttpError(503, 'The viewer is busy. Try this page again.')
+  activePageRenders++
+  try {
+    return await inTempDirectory(async directory => {
+      const pdfPath = join(directory, 'document.pdf')
+      const output = join(directory, 'page')
+      await writeFile(pdfPath, document.pdf, { mode: 0o600 })
+      await run('pdftoppm', [
+        '-f', String(page), '-l', String(page), '-singlefile',
+        '-scale-to', String(scale), '-png', pdfPath, output,
+      ], { timeout: 15000 })
+      return readFile(output + '.png')
+    })
+  } catch {
+    throw new HttpError(422, 'This page could not be displayed.')
+  } finally {
+    activePageRenders--
+  }
+}

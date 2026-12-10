@@ -1,3 +1,4 @@
+import { getPreviewDocument, renderPreviewPage } from './document-preview'
 import { filePreview } from './file-preview'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -129,6 +130,19 @@ export function registerPersonalFiles(api: Hono) {
   api.get(prefix + '/:file/preview', async c => {
     const file = await readableFile(c)
     return c.json(await filePreview(file.name,file.content))
+  })
+
+  api.get(prefix + '/:file/preview/page/:page', async c => {
+    const file = await readableFile(c)
+    const page = input(z.coerce.number().int().positive(), c.req.param('page'))
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+    const document = await getPreviewDocument(extension, file.content)
+    const image = await renderPreviewPage(document, page, ['xls', 'xlsx'].includes(extension) ? 4400 : 2200)
+    return new Response(new Uint8Array(image), { headers: {
+      'Cache-Control': 'private, no-store',
+      'Content-Type': 'image/png',
+      'X-Content-Type-Options': 'nosniff',
+    }})
   })
 
   api.get(prefix + '/:file/download', async c => {
