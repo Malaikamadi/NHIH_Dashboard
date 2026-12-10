@@ -49,3 +49,24 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.staff-desk .staff-kpis > button {
+  background: white;
+  color: inherit;
+  border: 1px solid #e1ded6;
+  border-radius: 12px;
+  padding: 16px;
+  text-align: left;
+}
+
+.staff-desk .staff-kpis > button[aria-pressed=true] {
+  border-color: #263545;
+  background: #263545;
+  color: white;
+}
+
+.staff-return-overdue {
+  margin-inline-start: 6px;
+  background: #fce8e5;
+  color: #8c2d24;
+}
