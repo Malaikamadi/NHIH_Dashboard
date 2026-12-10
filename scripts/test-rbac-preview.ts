@@ -64,6 +64,39 @@ async function main() {
     assert(a.roles.includes('staff')&&b.roles.includes('staff'))
     assert(a.groups.includes(tag+' Engineering')&&b.groups.includes(tag+' Engineering'))
     assert(a.id!==b.id,'Distinct people must have distinct identities')
+    const live = (session: string, path: string, body?: object) =>
+      app.request('http://localhost:8788/api/account/live' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { origin: 'http://localhost:8788', 'content-type': 'application/json', cookie: 'nhih_session=' + session },
+        body: body && JSON.stringify(body),
+      })
+    const createRoom = async (session: string, listed: boolean, scheduledFor: string | null = null) => {
+      const response = await live(session, '/sessions', {name: tag, listed, scheduledFor})
+      assert.equal(response.status, 201)
+      return (await response.json()).id as string
+    }
+    const privateRoom = await createRoom(sessions[0], false)
+    const scheduledRoom = await createRoom(sessions[0], true, new Date(Date.now() + 3600000).toISOString())
+    const managerRooms = await (await live(managerSession, '/sessions')).json()
+    const managedRoom = managerRooms.find((room: {id: string}) => room.id === privateRoom)
+    assert.equal(managedRoom.can_end, true)
+    assert.equal(managedRoom.can_join, false)
+    assert.equal(managedRoom.code, null)
+    const staffRooms = await (await live(sessions[1], '/sessions')).json()
+    assert(!staffRooms.some((room: {id: string}) => room.id === privateRoom))
+    assert.equal((await live(managerSession, '/session/' + privateRoom + '/join', {})).status, 404)
+    assert.equal((await live(sessions[1], '/session/' + privateRoom + '/end', {})).status, 403)
+    assert.equal((await live(sessions[1], '/sessions/end-all', {})).status, 403)
+    assert.equal((await live(managerSession, '/session/' + scheduledRoom + '/start', {})).status, 403)
+    assert.equal((await live(managerSession, '/session/' + scheduledRoom + '/end', {})).status, 403)
+    assert.equal((await live(sessions[0], '/session/' + privateRoom + '/join', {})).status, 200)
+    assert.equal((await live(managerSession, '/session/' + privateRoom + '/end', {})).status, 200)
+    assert.equal((await live(sessions[0], '/session/' + privateRoom + '/state', {})).status, 409)
+    await createRoom(sessions[0], true)
+    await createRoom(sessions[1], false)
+    assert.deepEqual(await (await live(managerSession, '/sessions/end-all', {})).json(), {ended: 2})
+    const remainingRooms = await (await live(managerSession, '/sessions')).json()
+    assert.deepEqual(remainingRooms.map((room: {id: string}) => room.id), [scheduledRoom])
     const workspace = (session: string, path: string, body?: object) =>
       app.request('http://localhost:8788/api/account/workspace' + path, {
         method: body ? 'POST' : 'GET',
@@ -148,6 +181,7 @@ async function main() {
     assert(revoked,'Logout must revoke session')
     console.log('PASS: activation single use; same-group distinct staff; combined manager roles; login; messaging privacy; unread/read; logout')
   } finally {
+    await db.query('DELETE FROM live_rooms WHERE session_name=$1',[tag])
     await db.query('DELETE FROM workspace_documents WHERE group_id IN ($1,$2)',[group,secondGroup])
     await db.query('DELETE FROM workspace_task_updates WHERE task_id IN (SELECT id FROM workspace_tasks WHERE group_id IN ($1,$2))',[group,secondGroup])
     await db.query('DELETE FROM workspace_tasks WHERE group_id IN ($1,$2)',[group,secondGroup])
