@@ -1,7 +1,9 @@
 export const hubFeedMarkup = `
 <section class="staff-feed" id="hubFeed">
-  <div class="files-toolbar"><h3>What’s happening at the Hub</h3><div class="files-controls"><button type="button" id="hubRefresh" class="files-secondary">Refresh</button><button type="button" id="hubCompose" aria-expanded="false" aria-controls="hubPostForm">Share an update</button></div></div>
-  <form id="hubPostForm" hidden>
+  <div class="files-toolbar"><h3>What’s happening at the Hub</h3><div class="files-controls"><button type="button" id="hubRefresh" class="files-secondary">Refresh</button><button type="button" id="hubCompose" aria-haspopup="dialog" aria-controls="hubComposeDialog">Share an update</button></div></div>
+  <dialog id="hubComposeDialog" class="hub-dialog" aria-labelledby="hubComposeTitle">
+    <header class="hub-dialog-header"><h4 id="hubComposeTitle">Share an update</h4><button type="button" id="hubComposeClose" class="files-secondary" aria-label="Close update form">×</button></header>
+    <form id="hubPostForm" class="hub-dialog-body">
     <label for="hubKind">Post type</label><select id="hubKind"><option value="poll">Quick poll</option><option value="shoutout">Team shout-out</option><option value="intro">Staff introduction</option></select>
     <label for="hubAudience">Audience</label><select id="hubAudience"><option value="">All NHIH staff</option></select>
     <div id="hubTitleField"><label for="hubTitle">Question</label><input id="hubTitle" maxlength="150"></div>
@@ -10,8 +12,10 @@ export const hubFeedMarkup = `
       <label for="hubCloses">Voting closes (Freetown time)</label><input id="hubCloses" type="datetime-local">
     </div>
     <div id="hubBodyField" hidden><label for="hubBody">Message</label><textarea id="hubBody" maxlength="1000" rows="3"></textarea></div>
-    <button>Publish post</button>
-  </form>
+      <p id="hubComposeStatus" role="status"></p>
+      <div class="hub-actions"><button type="button" id="hubComposeCancel" class="files-secondary">Cancel</button><button type="submit">Publish post</button></div>
+    </form>
+  </dialog>
   <p id="hubFeedStatus" role="status"></p>
   <div id="hubPosts" class="hub-posts"></div>
 </section>
@@ -21,16 +25,35 @@ export const hubFeedStyles = `
 #hubFeed {margin-bottom:16px;}
 #hubFeed .files-toolbar h3 {font-size:clamp(1.2rem,2vw,1.6rem);}
 .hub-posts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:14px;align-items:start;}
-.hub-posts article {background:var(--connect-paper);border:1px solid var(--connect-line);border-radius:12px;padding:16px;min-width:0;}
-.hub-posts article :is(h4,p) {margin:0 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;}
-.hub-posts .hub-meta {font-size:.88rem;color:var(--connect-muted);}
-.hub-posts label {display:flex;align-items:center;gap:9px;border:1px solid var(--connect-line);border-radius:8px;margin:8px 0;padding:9px;}
-.hub-posts input[type=radio] {width:auto;margin:0;}
-#hubFeed .hub-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px;}
+#hubFeed .hub-post {border:1px solid var(--connect-line);background:var(--connect-paper);border-radius:16px;padding:clamp(14px,2vw,22px);min-width:0;display:grid;gap:14px;}
+#hubFeed :is(.hub-post,.hub-dialog) :is(h4,p) {margin:0;overflow-wrap:anywhere;}
+.hub-post-header,.hub-profile-summary {display:flex;gap:14px;align-items:center;min-width:0;}
+.hub-post-copy {min-width:0;display:grid;gap:4px;}
+.hub-post-copy h4 {font-size:clamp(1.05rem,2vw,1.28rem);line-height:1.25;}
+.hub-post .hub-type,.hub-dialog .hub-type {font-size:.78rem;font-weight:700;color:var(--connect-accent);}
+#hubFeed .hub-meta {font-size:.86rem;color:var(--connect-muted);}
+.hub-avatar {display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:14px;font-size:.94rem;font-weight:750;color:var(--connect-accent);background:color-mix(in srgb,var(--connect-accent) 12%,var(--connect-paper));}
+.hub-message {white-space:pre-wrap;line-height:1.55;}
+.hub-post .hub-message {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;}
+.hub-post .hub-message[data-expanded] {display:block;}
+#hubFeed .hub-post-footer {display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid var(--connect-line);}
+#hubFeed .hub-actions {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;}
 #hubFeed button {width:auto;}
-#hubFeed .hub-actions button {margin:0;}
-#hubFeed form {padding-bottom:10px;}
-#hubFeed dialog {width:min(420px,90vw);padding:22px;border:1px solid var(--connect-line);border-radius:12px;}
+#hubFeed :is(.hub-actions,.hub-dialog-header) button {min-height:42px;margin:0;}
+.hub-post label {display:flex;align-items:center;gap:9px;border:1px solid var(--connect-line);border-radius:10px;margin:8px 0;padding:10px;}
+.hub-post input[type=radio] {width:auto;margin:0;flex:none;}
+#hubFeed .hub-dialog {box-sizing:border-box;width:min(480px,calc(100% - 24px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;color:var(--connect-ink);background:var(--connect-paper);border:1px solid var(--connect-line);border-radius:18px;box-shadow:0 24px 72px #0005;}
+.hub-dialog::backdrop {background:#091b22a8;}
+.hub-dialog-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--connect-line);}
+.hub-dialog-header button {min-width:42px;font-size:1.25rem;}
+#hubFeed .hub-dialog-body {display:grid;gap:14px;padding:18px;}
+.hub-dialog-body :is(input,select,textarea) {box-sizing:border-box;max-width:100%;}
+#hubComposeStatus:empty {display:none;}
+@media(max-width:540px) {
+  #hubFeed .hub-dialog {margin:auto 0 0;width:100%;max-height:calc(100dvh - 24px);border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);}
+  #hubFeed .hub-post-footer {align-items:flex-start;flex-direction:column;}
+  #hubFeed .hub-post-header {gap:10px;}
+}
 `
 
 export const hubFeedScript = String.raw`
@@ -62,14 +85,17 @@ function hubFields() {
   hubEl('hubBody').required = kind !== 'poll';
 }
 hubKind.onchange = hubFields;
+const hubComposeDialog = hubEl('hubComposeDialog'), hubComposeStatus = hubEl('hubComposeStatus');
 hubEl('hubCompose').onclick = () => {
-  hubForm.hidden = !hubForm.hidden;
-  hubEl('hubCompose').setAttribute('aria-expanded',String(!hubForm.hidden));
-  if (!hubForm.hidden) { hubFields(); hubKind.focus(); }
+  hubComposeStatus.textContent = '';
+  hubFields();
+  hubComposeDialog.showModal();
+  hubKind.focus();
 };
+hubEl('hubComposeClose').onclick = hubEl('hubComposeCancel').onclick = () => hubComposeDialog.close();
 hubForm.onsubmit = async event => {
   event.preventDefault();
-  const kind = hubKind.value, button = hubForm.querySelector('button');
+  const kind = hubKind.value, button = hubForm.querySelector('[type=submit]');
   const payload = {kind,audience:hubEl('hubAudience').value || null};
   if (kind !== 'intro') payload.title = hubEl('hubTitle').value;
   if (kind === 'poll') {
@@ -77,14 +103,13 @@ hubForm.onsubmit = async event => {
     payload.closes = new Date(hubEl('hubCloses').value + 'Z').toISOString();
   } else payload.body = hubEl('hubBody').value;
   button.disabled = true;
-  hubStatus.textContent = '';
+  hubComposeStatus.textContent = '';
   try {
     await request('hub-feed',payload);
     hubForm.reset();
-    hubEl('hubCompose').click();
-    await loadHubFeed();
-    hubStatus.textContent = 'Update published.';
-  } catch (error) { hubStatus.textContent = error.message; }
+    hubComposeDialog.close();
+    refreshHubFeed();
+  } catch (error) { hubComposeStatus.textContent = error.message; }
   finally { button.disabled = false; }
 };
 async function hubAction(post, button, payload) {
@@ -138,35 +163,71 @@ function hubShoutout(post, card, actions) {
   discussion.append(form); card.append(discussion); actions.append(react);
 }
 let hubOpenDiscussion;
+function hubIdentity(post, title, subtitle) {
+  const copy = document.createElement('div');
+  copy.className = 'hub-post-copy';
+  const heading = hubHeading(title);
+  copy.append(heading);
+  if (subtitle) {
+    const role = paragraph(subtitle); role.className = 'hub-meta';
+    copy.append(role);
+  }
+  const avatar = document.createElement('span');
+  avatar.className = 'hub-avatar'; avatar.setAttribute('aria-hidden','true');
+  avatar.textContent = post.full_name.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
+  const identity = document.createElement('div'); identity.className = 'hub-post-header';
+  identity.append(avatar,copy);
+  return identity;
+}
 function hubProfile(post) {
   const dialog = document.createElement('dialog');
-  const title = hubHeading(post.full_name);
-  title.id = 'hub-profile-title';
-  dialog.setAttribute('aria-labelledby',title.id);
-  dialog.append(title,paragraph(post.job_title),hubButton('Close',() => dialog.close()));
+  dialog.className = 'hub-dialog'; dialog.setAttribute('aria-labelledby','hub-profile-title');
+  const header = document.createElement('header'); header.className = 'hub-dialog-header';
+  const title = hubHeading('Staff introduction'); title.id = 'hub-profile-title';
+  const close = hubButton('×',() => dialog.close(),true); close.setAttribute('aria-label','Close staff introduction');
+  header.append(title,close);
+  const body = document.createElement('div'); body.className = 'hub-dialog-body';
+  body.append(hubIdentity(post,post.full_name,post.job_title));
+  const message = paragraph(post.body); message.className = 'hub-message';
+  body.append(message);
+  if (post.can_message && post.author !== current.id) {
+    const actions = document.createElement('div'); actions.className = 'hub-actions';
+    actions.append(hubButton('Say hello',() => {dialog.close();showStaffMessages(post.author);}));
+    body.append(actions);
+  }
+  dialog.append(header,body);
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   hubEl('hubFeed').append(dialog);
   dialog.showModal();
 }
 function hubCard(post) {
-  const card = document.createElement('article'), actions = document.createElement('div');
-  const type = {poll:'Quick poll',shoutout:'Team shout-out',intro:'Staff introduction'}[post.kind];
-  const meta = paragraph(type + ' · ' + (post.audience || 'All NHIH staff') + ' · ' + post.full_name);
-  meta.className = 'hub-meta'; actions.className = 'hub-actions';
-  card.append(meta,hubHeading(post.title));
+  const card = document.createElement('article'); card.className = 'hub-post';
+  const footer = document.createElement('footer'); footer.className = 'hub-post-footer';
+  const actions = document.createElement('div'); actions.className = 'hub-actions';
+  const type = paragraph({poll:'Quick poll',shoutout:'Team shout-out',intro:'Staff introduction'}[post.kind]);
+  type.className = 'hub-type';
+  const intro = post.kind === 'intro';
+  const identity = hubIdentity(post,intro ? post.full_name : post.title,intro ? post.job_title : post.full_name);
+  identity.querySelector('.hub-post-copy').prepend(type);
+  card.append(identity);
   if (post.kind === 'poll') {
-    card.append(paragraph((post.closed?'Voting closed · ':'Voting closes · ') + staffDate.format(new Date(post.closes_at))));
+    const deadline = paragraph((post.closed?'Voting closed · ':'Voting closes · ') + staffDate.format(new Date(post.closes_at)));
+    deadline.className = 'hub-meta';
+    card.append(deadline);
     hubPoll(post,card);
   } else {
-    if (post.kind === 'intro') card.append(paragraph(post.job_title));
-    card.append(paragraph(post.body));
-    if (post.kind === 'shoutout') hubShoutout(post,card,actions);
-    if (post.kind === 'intro') {
-      if (post.can_message && post.author !== current.id) actions.append(hubButton('Say hello',() => showStaffMessages(post.author)));
-      actions.append(hubButton('View profile',() => hubProfile(post),true));
+    const message = paragraph(post.body); message.className = 'hub-message';
+    card.append(message);
+    if (post.kind === 'shoutout') {
+      message.setAttribute('data-expanded','');
+      hubShoutout(post,card,actions);
     }
-    card.append(actions);
+    if (intro) actions.append(hubButton('View introduction',() => hubProfile(post),true));
   }
+  const audience = paragraph(post.audience || 'All NHIH staff'); audience.className = 'hub-meta';
+  footer.append(audience);
+  if (actions.childElementCount) footer.append(actions);
+  card.append(footer);
   return card;
 }
 hubEl('hubRefresh').onclick = refreshHubFeed;
