@@ -12,10 +12,15 @@ export const hubFeedMarkup = `
       <label for="hubCloses">Voting closes (Freetown time)</label><input id="hubCloses" type="datetime-local">
     </div>
     <div id="hubBodyField" hidden><label for="hubBody">Message</label><textarea id="hubBody" maxlength="1000" rows="3"></textarea></div>
+    <div id="hubIntroPreview" hidden class="hub-post"></div>
       <p id="hubComposeStatus" role="status"></p>
-      <div class="hub-actions"><button type="button" id="hubComposeCancel" class="files-secondary">Cancel</button><button type="submit">Publish post</button></div>
+      <div class="hub-actions"><button type="button" id="hubPreviewIntro" class="files-secondary" hidden>Preview</button><button type="button" id="hubComposeCancel" class="files-secondary">Cancel</button><button type="submit">Publish post</button></div>
     </form>
   </dialog>
+  <aside id="hubIntroductionPrompt" class="hub-post" hidden>
+    <div><h4>Introduce yourself</h4><p class="hub-meta">Tell the team what you do and what they can come to you for.</p></div>
+    <div class="hub-actions"><button type="button" id="hubWriteIntroduction">Write my introduction</button><button type="button" id="hubIntroLater" class="files-secondary">Later</button></div>
+  </aside>
   <p id="hubFeedStatus" role="status"></p>
   <div id="hubPosts" class="hub-posts"></div>
 </section>
@@ -27,6 +32,9 @@ export const hubFeedStyles = `
 .hub-posts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:14px;align-items:start;}
 #hubFeed .hub-post {border:1px solid var(--connect-line);background:var(--connect-paper);border-radius:16px;padding:clamp(14px,2vw,22px);min-width:0;display:grid;gap:14px;}
 #hubFeed :is(.hub-post,.hub-dialog) :is(h4,p) {margin:0;overflow-wrap:anywhere;}
+#hubFeed [hidden] {display:none!important;}
+#hubIntroductionPrompt {margin-bottom:12px;}
+.hub-completion-task {font-weight:650;}
 .hub-post-header,.hub-profile-summary {display:flex;gap:14px;align-items:center;min-width:0;}
 .hub-post-copy {min-width:0;display:grid;gap:4px;}
 .hub-post-copy h4 {font-size:clamp(1.05rem,2vw,1.28rem);line-height:1.25;}
@@ -76,6 +84,8 @@ function hubHeading(text) {
 }
 function hubFields() {
   const kind = hubKind.value;
+  hubEl('hubIntroPreview').hidden = true;
+  hubEl('hubPreviewIntro').hidden = kind !== 'intro';
   hubEl('hubTitleField').hidden = kind === 'intro';
   hubEl('hubTitleField').querySelector('label').textContent = kind === 'poll' ? 'Question' : 'Who are you thanking?';
   hubEl('hubTitle').required = kind !== 'intro';
@@ -92,6 +102,26 @@ hubEl('hubCompose').onclick = () => {
   hubComposeDialog.showModal();
   hubKind.focus();
 };
+let hubIntroDeferred = false;
+hubEl('hubIntroLater').onclick = () => {
+  hubIntroDeferred = true;
+  hubEl('hubIntroductionPrompt').hidden = true;
+};
+hubEl('hubWriteIntroduction').onclick = () => {
+  hubKind.value = 'intro';
+  hubEl('hubCompose').click();
+  hubEl('hubBody').focus();
+};
+hubEl('hubPreviewIntro').onclick = () => {
+  const input = hubEl('hubBody');
+  if (!input.reportValidity() || !input.value.trim()) {input.focus();return;}
+  const preview = hubEl('hubIntroPreview');
+  const message = paragraph(input.value.trim()); message.className = 'hub-message';
+  message.setAttribute('data-expanded','');
+  preview.replaceChildren(hubIdentity(current,current.full_name,current.job_title),message);
+  preview.hidden = false;
+};
+hubEl('hubBody').oninput = () => {hubEl('hubIntroPreview').hidden = true;};
 hubEl('hubComposeClose').onclick = hubEl('hubComposeCancel').onclick = () => hubComposeDialog.close();
 hubForm.onsubmit = async event => {
   event.preventDefault();
@@ -143,7 +173,10 @@ function hubPoll(post, card) {
   card.append(form);
 }
 function hubShoutout(post, card, actions) {
-  const react = hubButton((post.reacted ? 'Reacted' : 'React') + ' · ' + post.reactions,
+  const label = post.presentation === 'completion' ? (post.reacted ? '👏 Applauded' : '👏 Applaud')
+    : post.presentation === 'welcome' ? (post.reacted ? 'Welcomed' : 'Welcome')
+    : (post.reacted ? 'Reacted' : 'React');
+  const react = hubButton(label + (post.reactions ? ' · ' + post.reactions : ''),
     () => hubAction(post,react,{kind:'react',active:!post.reacted}),true);
   react.setAttribute('aria-pressed',String(post.reacted));
   const discussion = document.createElement('details'), heading = document.createElement('summary');
@@ -174,7 +207,7 @@ function hubIdentity(post, title, subtitle) {
   }
   const avatar = document.createElement('span');
   avatar.className = 'hub-avatar'; avatar.setAttribute('aria-hidden','true');
-  avatar.textContent = post.full_name.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
+  avatar.textContent = post.presentation === 'completion' ? '✓' : post.full_name.trim().split(/\s+/u).filter(Boolean).slice(0,2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
   const identity = document.createElement('div'); identity.className = 'hub-post-header';
   identity.append(avatar,copy);
   return identity;
@@ -204,10 +237,11 @@ function hubCard(post) {
   const card = document.createElement('article'); card.className = 'hub-post';
   const footer = document.createElement('footer'); footer.className = 'hub-post-footer';
   const actions = document.createElement('div'); actions.className = 'hub-actions';
-  const type = paragraph({poll:'Quick poll',shoutout:'Team shout-out',intro:'Staff introduction'}[post.kind]);
+  const type = paragraph(post.presentation === 'completion' ? 'Task completed' : post.presentation === 'welcome' ? 'Staff welcome' : {poll:'Quick poll',shoutout:'Team shout-out',intro:'Staff introduction'}[post.kind]);
   type.className = 'hub-type';
   const intro = post.kind === 'intro';
-  const identity = hubIdentity(post,intro ? post.full_name : post.title,intro ? post.job_title : post.full_name);
+  const identity = hubIdentity(post,intro ? post.full_name : post.title,
+    intro || post.presentation === 'welcome' ? post.job_title : post.full_name);
   identity.querySelector('.hub-post-copy').prepend(type);
   card.append(identity);
   if (post.kind === 'poll') {
@@ -218,6 +252,12 @@ function hubCard(post) {
   } else {
     const message = paragraph(post.body); message.className = 'hub-message';
     card.append(message);
+    if (post.presentation === 'completion') {
+      message.classList.add('hub-completion-task');
+      card.append(paragraph('Thank you for seeing this through and keeping the work moving.'));
+      const signature = paragraph('— Operations Manager'); signature.className = 'hub-meta';
+      card.append(signature);
+    }
     if (post.kind === 'shoutout') {
       message.setAttribute('data-expanded','');
       hubShoutout(post,card,actions);
@@ -239,6 +279,7 @@ async function loadHubFeed() {
   const version = ++hubLoad;
   const data = await request('hub-feed');
   if (version !== hubLoad) return;
+  hubEl('hubIntroductionPrompt').hidden = !data.introductionPending || hubIntroDeferred;
   const audience = hubEl('hubAudience'), selected = audience.value;
   setOptions(audience,[['','All NHIH staff'],...data.groups.map(group => [group.id,group.name])]);
   if (data.groups.some(group => group.id === selected)) audience.value = selected;
