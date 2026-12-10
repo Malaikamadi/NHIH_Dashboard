@@ -6,7 +6,7 @@ export async function ensureHubFeed(db: Pool) {
     SELECT pg_advisory_xact_lock(hashtext('nhih-hub-feed'));
     CREATE TABLE IF NOT EXISTS hub_feed_posts (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      author uuid NOT NULL REFERENCES auth_accounts(id),
+      author uuid REFERENCES auth_accounts(id) ON DELETE CASCADE,
       kind text NOT NULL CHECK (kind IN ('poll','shoutout','intro')),
       title text NOT NULL,
       body text NOT NULL,
@@ -16,6 +16,15 @@ export async function ensureHubFeed(db: Pool) {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE hub_feed_posts ALTER COLUMN author DROP NOT NULL;
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_constraint
+        WHERE conrelid='hub_feed_posts'::regclass AND conname='hub_feed_posts_author_fkey' AND confdeltype<>'c') THEN
+        ALTER TABLE hub_feed_posts DROP CONSTRAINT hub_feed_posts_author_fkey;
+        ALTER TABLE hub_feed_posts ADD CONSTRAINT hub_feed_posts_author_fkey
+          FOREIGN KEY (author) REFERENCES auth_accounts(id) ON DELETE CASCADE;
+      END IF;
+    END $$;
     ALTER TABLE hub_feed_posts ADD COLUMN IF NOT EXISTS source_key text;
     CREATE UNIQUE INDEX IF NOT EXISTS hub_feed_source_unique ON hub_feed_posts(source_key);
     CREATE TABLE IF NOT EXISTS hub_feed_votes (
