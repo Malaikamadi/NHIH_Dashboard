@@ -34,24 +34,23 @@ const action = z.discriminatedUnion('action',[
   z.object({action:z.literal('decline')}),
   z.object({action:z.literal('end')}),
 ])
-function callAllowed(account: string) {
-  return process.env.NHIH_DIRECT_CALLS === '1' &&
-    (process.env.NHIH_DIRECT_CALL_PILOT_ACCOUNTS || '').split(',').some(id => id.trim().toLowerCase() === account)
+function directCallsEnabled() {
+  return process.env.NHIH_DIRECT_CALLS === '1'
 }
 
 const liveState = "state IN ('ringing','active') AND expires_at>now()"
 
 export function registerDirectCalls(api: Hono) {
   api.get('/account/direct-calls/config', async c => {
-    const actor = await identity(getCookie(c,'nhih_session') ?? '')
+    await identity(getCookie(c,'nhih_session') ?? '')
     c.header('Cache-Control','private, no-store')
-    const enabled = callAllowed(actor.id)
+    const enabled = directCallsEnabled()
     return c.json({enabled,iceServers:enabled ? iceServers() : []})
   })
   api.use('/account/direct-calls/*', async (c,next) => {
     c.header('Cache-Control','private, no-store')
-    const actor = await identity(getCookie(c,'nhih_session') ?? '')
-    if (!callAllowed(actor.id)) throw new HttpError(404,'Direct calling is unavailable.')
+    await identity(getCookie(c,'nhih_session') ?? '')
+    if (!directCallsEnabled()) throw new HttpError(404,'Direct calling is unavailable.')
     await next()
   })
   api.get('/account/direct-calls/inbox', async c => {
@@ -71,7 +70,6 @@ export function registerDirectCalls(api: Hono) {
     const input = start.safeParse(await c.req.json().catch(() => null))
     if (!input.success || input.data.peer===actor.id) throw new HttpError(400,'Choose another staff member.')
     const {peer,offer} = input.data
-    if (!callAllowed(peer)) throw new HttpError(403,'This colleague is outside the voice-call pilot.')
     const db = await (await callDb()).connect()
     try {
       await db.query('BEGIN')

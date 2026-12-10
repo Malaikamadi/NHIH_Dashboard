@@ -416,11 +416,11 @@ async function selectConversation(person){
   currentMessages=[];
   chatEl('chatLoadStatus').textContent='';
   renderChatAttachmentDraft();
-  callRender();
   chatSignature='';
   chatEl('conversation').dataset.latest='';
   chatEl('conversation').replaceChildren();
   chatEl('chatName').textContent=chatEl('chatDetailName').textContent=person.full_name;
+  callRender();
   chatEl('chatRole').textContent=chatEl('chatDetailRole').textContent=person.job_title;
   chatEl('chatAvatar').textContent=chatEl('chatDetailAvatar').textContent=chatInitials(person.full_name);
   chatEl('chatMembers').replaceChildren(...[current.full_name,person.full_name].map(name=>{

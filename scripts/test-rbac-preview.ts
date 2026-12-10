@@ -19,6 +19,7 @@ async function main() {
     {id:tag+'-memberc',name:'Preview '+tag+' Gamma',user:tag+'c'}
   ]
   const inviter=randomUUID(), group=randomUUID(), secondGroup=randomUUID()
+  let testCallId: string | undefined
   try {
     // These test objects are removed in finally regardless of assertion outcome.
     await db.query('INSERT INTO staff_profiles(member_id,full_name,job_title,department,active) VALUES($1,$2,$3,$4,true),($5,$6,$7,$8,true),($9,$10,$11,$12,true)',
@@ -187,12 +188,38 @@ async function main() {
     await db.query('DELETE FROM direct_message_uploads WHERE id=ANY($1::uuid[])',[
       sentWithFiles.attachments.map((file: {id:string})=>file.id),
     ])
+    const directCall = (session: string, path: string, body?: object) =>
+      app.request('http://localhost:8788/api/account/direct-calls/'+path,{
+        method:body ? 'POST' : 'GET',
+        headers:{origin:'http://localhost:8788',cookie:'nhih_session='+session,'content-type':'application/json'},
+        body:body && JSON.stringify(body),
+      })
+    process.env.NHIH_DIRECT_CALLS='0'
+    assert.equal((await (await directCall(sessions[0],'config')).json()).enabled,false)
+    assert.equal((await directCall(sessions[0],'start',{peer:b.id,offer:'test offer'})).status,404)
+    process.env.NHIH_DIRECT_CALLS='1'
+    process.env.NHIH_DIRECT_CALL_PILOT_ACCOUNTS=inviter
+    assert.equal((await directCall('','config')).status,401)
+    assert.equal((await (await directCall(sessions[0],'config')).json()).enabled,true)
+    assert.equal((await (await directCall(sessions[1],'config')).json()).enabled,true)
+    await db.query('UPDATE auth_accounts SET enabled=false WHERE id=$1',[b.id])
+    assert.equal((await directCall(sessions[0],'start',{peer:b.id,offer:'test offer'})).status,404)
+    await db.query('UPDATE auth_accounts SET enabled=true WHERE id=$1',[b.id])
+    const call = await directCall(sessions[0],'start',{peer:b.id,offer:'test offer'})
+    assert.equal(call.status,201)
+    testCallId=(await call.json()).id
+    assert.equal((await directCall(managerSession,'session/'+testCallId)).status,404)
+    const inbox = await (await directCall(sessions[1],'inbox')).json()
+    assert(inbox.some((entry: {id: string})=>entry.id===testCallId))
+    assert.equal((await directCall(sessions[1],'session/'+testCallId,{action:'accept',answer:'test answer'})).status,200)
+    assert.equal((await directCall(sessions[0],'session/'+testCallId,{action:'end'})).status,200)
     await logout(sessions[0])
     let revoked=false
     try{await identity(sessions[0])}catch{revoked=true}
     assert(revoked,'Logout must revoke session')
     console.log('PASS: activation single use; same-group distinct staff; combined manager roles; login; messaging privacy; unread/read; logout')
   } finally {
+    if (testCallId) await db.query('DELETE FROM staff_direct_calls WHERE id=$1',[testCallId])
     await db.query('DELETE FROM workspace_documents WHERE group_id IN ($1,$2)',[group,secondGroup])
     await db.query('DELETE FROM workspace_task_updates WHERE task_id IN (SELECT id FROM workspace_tasks WHERE group_id IN ($1,$2))',[group,secondGroup])
     await db.query('DELETE FROM workspace_tasks WHERE group_id IN ($1,$2)',[group,secondGroup])

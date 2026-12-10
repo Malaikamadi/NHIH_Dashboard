@@ -39,6 +39,9 @@ function callRender() {
   callStart.hidden = !callConfig?.enabled;
   callEl('directCallHistory').hidden = !callConfig?.enabled;
   callStart.disabled = !selectedPeer || !!selectedCall || callWorking;
+  const startLabel = selectedPeer ? 'Start a voice call with ' + callEl('chatName').textContent : 'Start voice call';
+  callStart.setAttribute('aria-label',startLabel);
+  callStart.title = startLabel;
   callAlert.hidden = !selectedCall && !callNotice;
   const incoming = selectedCall?.state==='ringing' && selectedCall.recipient===current.id;
   const active = selectedCall?.state==='active' && !!callConnection;
