@@ -1,3 +1,4 @@
+import { ensureHubFeed } from './hub-feed-storage'
 import type { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { z } from 'zod'
@@ -214,10 +215,20 @@ export function registerTeamWorkspace(api: Hono) {
     const actor = await identity(getCookie(c, 'nhih_session') ?? '')
     const task = validate(uuid, c.req.param('task'))
     const input = validate(z.object({ status, note: z.string().trim().min(1).max(2000) }), await c.req.json().catch(() => null))
-    const result = await getPostgresPool().query(`WITH updated AS (
-      UPDATE workspace_tasks t SET status=$3 WHERE t.id=$1 AND EXISTS (
+    const db = await ensureHubFeed(getPostgresPool())
+    const result = await db.query(`WITH previous AS MATERIALIZED (
+      SELECT t.id,t.status,t.owner_id,t.group_id,t.title FROM workspace_tasks t
+      WHERE t.id=$1 AND EXISTS (
         SELECT 1 FROM auth_group_members m WHERE m.group_id=t.group_id AND m.account_id=$2
-      ) RETURNING id
+      ) FOR UPDATE
+    ), updated AS (
+      UPDATE workspace_tasks t SET status=$3 FROM previous p WHERE t.id=p.id
+      RETURNING p.id,p.status AS previous_status,p.owner_id,p.group_id,p.title
+    ), recognition AS (
+      INSERT INTO hub_feed_posts(kind,title,body,audience,source_key)
+      SELECT 'shoutout','Well done, ' || s.full_name || '!',u.title,u.group_id,'workspace-task:' || u.id::text
+      FROM updated u JOIN auth_accounts a ON a.id=u.owner_id JOIN staff_profiles s ON s.member_id=a.member_id
+      WHERE $3='Done' AND u.previous_status<>'Done' ON CONFLICT(source_key) DO NOTHING
     ) INSERT INTO workspace_task_updates(task_id,author_id,status,note)
       SELECT id,$2,$3,$4 FROM updated RETURNING id`, [task, actor.id, input.status, input.note])
     if (!result.rowCount) throw new HttpError(404, 'Task unavailable')

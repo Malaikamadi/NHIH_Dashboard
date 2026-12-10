@@ -1,3 +1,4 @@
+import { ensureHubFeed } from './hub-feed-storage'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import pg from 'pg'
@@ -120,7 +121,10 @@ export async function readPostgresSnapshot(): Promise<SnapshotRead> {
 
 export async function writePostgresSnapshot(snapshot: Snapshot): Promise<void> {
   await migratePostgres()
-  const client = await getPool().connect()
+  const pool = getPool()
+  const { rows: [modules] } = await pool.query("SELECT to_regclass('public.auth_accounts') IS NOT NULL AS staff")
+  if (modules.staff) await ensureHubFeed(pool)
+  const client = await pool.connect()
   const { state, version } = snapshot
   try {
     await client.query('BEGIN')
@@ -134,6 +138,20 @@ export async function writePostgresSnapshot(snapshot: Snapshot): Promise<void> {
     await client.query(`DELETE FROM activities`)
     await client.query(`DELETE FROM meeting_participants`)
     await client.query(`DELETE FROM meetings`)
+    const completed = state.tasks.filter(task => task.status === 'completed')
+    if (modules.staff && completed.length) {
+      await client.query(`INSERT INTO hub_feed_posts(kind,title,body,source_key)
+        SELECT 'shoutout', 'Well done, ' || COALESCE(
+          (SELECT string_agg(p.full_name, ', ' ORDER BY p.full_name)
+           FROM staff_profiles p WHERE next.assignees ? p.member_id), 'team') || '!',
+          next.title, 'task:' || previous.id
+        FROM jsonb_to_recordset($1::jsonb) next(id text,title text,assignees jsonb)
+        JOIN tasks previous ON previous.id=next.id
+        WHERE previous.status<>'completed'
+        ON CONFLICT(source_key) DO NOTHING`,[JSON.stringify(completed.map(task => ({
+          id:task.id, title:task.title, assignees:assigneeIds(task.assignedTo),
+        })))])
+    }
     await client.query(`DELETE FROM tasks`)
     await client.query(`DELETE FROM members`)
     await client.query(

@@ -5,41 +5,10 @@ import { identity } from './account-auth'
 import { HttpError } from './errors'
 import { getPostgresPool } from './postgres'
 
-let ready: Promise<unknown> | undefined
-async function feedDb() {
-  const db = getPostgresPool()
-  ready ??= db.query(`
-    SELECT pg_advisory_xact_lock(hashtext('nhih-hub-feed'));
-    CREATE TABLE IF NOT EXISTS hub_feed_posts (
-      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      author uuid NOT NULL REFERENCES auth_accounts(id),
-      kind text NOT NULL CHECK (kind IN ('poll','shoutout','intro')),
-      title text NOT NULL,
-      body text NOT NULL,
-      audience uuid REFERENCES auth_groups(id) ON DELETE CASCADE,
-      options text[] NOT NULL DEFAULT '{}',
-      closes_at timestamptz,
-      created_at timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE TABLE IF NOT EXISTS hub_feed_votes (
-      post_id bigint REFERENCES hub_feed_posts(id) ON DELETE CASCADE,
-      voter uuid REFERENCES auth_accounts(id),
-      choice integer NOT NULL,
-      PRIMARY KEY(post_id,voter)
-    );
-    CREATE TABLE IF NOT EXISTS hub_feed_reactions (
-      post_id bigint REFERENCES hub_feed_posts(id) ON DELETE CASCADE,
-      actor uuid REFERENCES auth_accounts(id),
-      PRIMARY KEY(post_id,actor)
-    );
-    CREATE TABLE IF NOT EXISTS hub_feed_comments (
-      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      post_id bigint NOT NULL REFERENCES hub_feed_posts(id) ON DELETE CASCADE,
-      author uuid NOT NULL REFERENCES auth_accounts(id),
-      body text NOT NULL
-    );`).catch(error => { ready = undefined; throw error })
-  await ready
-  return db
+import { ensureHubFeed } from './hub-feed-storage'
+
+function feedDb() {
+  return ensureHubFeed(getPostgresPool())
 }
 
 const visible = '(p.audience IS NULL OR EXISTS (SELECT 1 FROM auth_group_members gm WHERE gm.group_id=p.audience AND gm.account_id=$1))'
@@ -60,8 +29,11 @@ export function registerHubFeed(api: Hono) {
   api.get('/account/hub-feed', async c => {
     const actor = await identity(getCookie(c,'nhih_session') ?? '')
     const db = await feedDb()
-    const [posts, groups] = await Promise.all([
-      db.query(`SELECT p.id,p.author,p.kind,p.title,p.body,p.options,p.closes_at,p.closes_at<=now() AS closed,
+    const [posts, groups, introduction] = await Promise.all([
+      db.query(`SELECT p.id,p.author,p.kind,p.title,p.body,
+        CASE WHEN p.source_key LIKE 'welcome:%' THEN 'welcome'
+             WHEN p.source_key LIKE 'task:%' OR p.source_key LIKE 'workspace-task:%' THEN 'completion' END AS presentation,
+        p.options,p.closes_at,p.closes_at<=now() AS closed,
         sp.full_name,sp.job_title,a.enabled AND sp.active AS can_message,g.name AS audience,
         (SELECT choice FROM hub_feed_votes WHERE post_id=p.id AND voter=$1) AS choice,
         CASE WHEN p.closes_at<=now() THEN (SELECT json_object_agg(choice,total) FROM
@@ -73,11 +45,13 @@ export function registerHubFeed(api: Hono) {
           JOIN auth_accounts ca ON ca.id=hc.author JOIN staff_profiles cp ON cp.member_id=ca.member_id
           WHERE hc.post_id=p.id ORDER BY hc.id DESC LIMIT 20
         ) latest),'[]') AS comments
-        FROM hub_feed_posts p JOIN auth_accounts a ON a.id=p.author JOIN staff_profiles sp ON sp.member_id=a.member_id
+        FROM hub_feed_posts p LEFT JOIN auth_accounts a ON a.id=p.author LEFT JOIN staff_profiles sp ON sp.member_id=a.member_id
         LEFT JOIN auth_groups g ON g.id=p.audience WHERE ${visible} ORDER BY p.id DESC LIMIT 30`, [actor.id]),
       db.query('SELECT g.id,g.name FROM auth_groups g JOIN auth_group_members gm ON gm.group_id=g.id WHERE gm.account_id=$1 ORDER BY g.name',[actor.id]),
+      db.query(`SELECT EXISTS(SELECT 1 FROM hub_feed_posts WHERE source_key='welcome:' || $1::uuid::text)
+        AND NOT EXISTS(SELECT 1 FROM hub_feed_posts WHERE author=$1 AND kind='intro') AS pending`,[actor.id]),
     ])
-    return c.json({posts:posts.rows,groups:groups.rows})
+    return c.json({posts:posts.rows,groups:groups.rows,introductionPending:introduction.rows[0].pending})
   })
   api.post('/account/hub-feed', async c => {
     const actor = await identity(getCookie(c,'nhih_session') ?? '')
