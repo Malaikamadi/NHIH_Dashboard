@@ -42,6 +42,7 @@ import { newSessionToken, sessionTokenHash } from './auth-crypto'
 import { accountPage } from './account-pages'
 import { registerTeamWorkspace } from './team-workspace'
 import { registerPersonalFiles } from './personal-files'
+import { registerDirectCalls } from './direct-calls'
 import { registerLiveRoom } from './live-room'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 const api = new Hono()
@@ -527,6 +528,7 @@ api.get('/account/me',async c=>c.json(await accounts.identity(getCookie(c,'nhih_
 registerTeamWorkspace(api)
 registerPersonalFiles(api)
 registerLiveRoom(api)
+registerDirectCalls(api)
 
 async function invitationAdmin(token: string) {
   const actor = await accounts.identity(token)

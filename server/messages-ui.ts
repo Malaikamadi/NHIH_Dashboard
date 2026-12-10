@@ -13,7 +13,7 @@ export const messagesMarkup = `
       </aside>
       <div class="chatmain">
         <div class="chat-panel-heading"><div class="chat-person"><span class="chat-avatar" id="chatAvatar" aria-hidden="true"></span><div><h3 id="chatName">Select a colleague</h3><span id="chatRole"></span></div></div>
-          <button type="button" id="chatDetailsToggle" aria-controls="chatDetails" aria-expanded="false" disabled>Details</button>
+          <div class="files-controls"><button type="button" id="directCallStart" hidden disabled>Call</button><button type="button" id="chatDetailsToggle" aria-controls="chatDetails" aria-expanded="false" disabled>Details</button></div>
         </div>
         <div id="messageSelection" class="message-selection" hidden>
           <strong id="messageSelectedCount"></strong><button type="button" id="copySelectedMessages">Copy</button>
@@ -27,6 +27,7 @@ export const messagesMarkup = `
           <textarea id="message" aria-label="Message" placeholder="Type a message…" maxlength="4000" rows="2" required></textarea>
           <button type="button" id="emoji" aria-label="Choose emoji">☺</button><button id="send">Send</button>
         </form>
+        <details id="directCallHistory" hidden><summary>Recent calls</summary><div id="directCallHistoryList"></div></details>
         <p id="chatStatus" role="status"></p>
       </div>
       <aside class="chat-details" id="chatDetails" hidden>
@@ -330,6 +331,7 @@ async function selectConversation(person){
     chatEl('message').value=chatDrafts.get(person.id)||'';
   }
   selectedPeer=person.id;
+  callRender();
   chatSignature='';
   chatEl('conversation').dataset.latest='';
   chatEl('conversation').replaceChildren();
