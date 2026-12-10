@@ -644,12 +644,46 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 @media(max-width:1050px){
  .workspace #messagesPanel .chatlayout:has(#chatDetails:not([hidden])) {grid-template-rows:minmax(0,1fr) minmax(0,155px);}
 }
+#chatBack,.chat-send-arrow {display:none;}
+#chatListStatus:empty,#chatLoadStatus:empty,#chatDesktopCalls:empty,#chatPhoneCalls:empty {display:none;}
+#chatListStatus,#chatLoadStatus {margin:4px 0;font-size:.8rem;color:var(--connect-muted);}
 @media(max-width:760px){
- .workspace #messagesPanel:not([hidden]) {min-height:600px;}
- .workspace #messagesPanel .chatlayout,.workspace #messagesPanel .chatlayout:has(#chatDetails:not([hidden])) {grid-template-rows:minmax(0,170px) minmax(0,1fr);}
- .workspace #messagesPanel .chatlayout:has(#chatDetails:not([hidden])) {grid-template-rows:minmax(0,145px) minmax(0,1fr) minmax(0,120px);}
- .workspace #messagesPanel .chatlist #people {max-height:none;}
+ .workspace .connect-content:has(#messagesPanel:not([hidden])) {overflow:hidden;}
+ .workspace #messagesPanel:not([hidden]) {min-height:0;padding:0;}
+ .workspace #messagesPanel > .connect-feature-hero {display:none;}
+ .workspace #messagesPanel #chat {min-height:0;margin:0;padding:0;border:0;border-radius:0;}
+ .workspace #messagesPanel .chatlayout,.workspace #messagesPanel .chatlayout:has(#chatDetails:not([hidden])) {
+   grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0;
+ }
+ .workspace #messagesPanel .chatlayout :is(.chatlist,.chatmain,.chat-details) {border:0;border-radius:0;min-height:0;padding:10px 12px;}
+ .workspace #messagesPanel #chat[data-phone-view=list] :is(.chatmain,.chat-details),
+ .workspace #messagesPanel #chat[data-phone-view=thread] :is(.chatlist,.chat-details),
+ .workspace #messagesPanel #chat[data-phone-view=details] :is(.chatlist,.chatmain) {display:none;}
+ .workspace #messagesPanel #people {max-height:none;flex:1;overscroll-behavior:contain;}
+ .workspace #messagesPanel #conversation {min-height:32px;padding-inline:2px;}
+ .workspace #messagesPanel .chatmain {padding-bottom:max(8px,env(safe-area-inset-bottom));}
+ .workspace #messagesPanel .chatmain > .chat-panel-heading {
+   flex-wrap:nowrap;gap:6px;margin:0 0 6px;justify-content:initial;
+ }
+ .workspace #messagesPanel .chatmain .chat-person {flex:1;min-width:0;}
+ .workspace #messagesPanel .chatmain .chat-person > div {min-width:0;}
+ .workspace #messagesPanel .chatmain :is(#chatName,#chatRole) {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+ .workspace #messagesPanel .chat-header-actions {flex:none;}
+ .workspace #messagesPanel #chatBack {display:grid;place-items:center;width:40px;height:44px;flex:none;margin:0;padding:0;font-size:1.65rem;}
+ .workspace #messagesPanel #chatLoadStatus {flex:none;}
+ .workspace #messagesPanel .composer {margin-top:6px;gap:4px;align-items:center;}
+ .workspace #messagesPanel .composer textarea {font-size:16px;height:44px;min-height:44px;padding:10px 7px;resize:none;}
+ .workspace #messagesPanel .composer :is(#chatAttach,#chatVoice,#emoji,#send) {width:40px;min-width:40px;height:44px;padding:0;}
+ .workspace #messagesPanel #send {display:grid;place-items:center;}
+ .chat-send-text {display:none;}
+ .chat-send-arrow {display:inline;font-size:1.1rem;}
+ .workspace #messagesPanel #chatStatus {font-size:.76rem;margin:4px 0 0;}
+ .workspace #messagesPanel .chat-attachment-draft {flex-wrap:nowrap;overflow:auto;flex:none;max-height:106px;}
+ .workspace #messagesPanel .chat-attachment-draft > div {flex:0 0 auto;max-width:155px;}
+ .workspace #messagesPanel .chat-attachment-draft :is(img,video) {max-height:56px;}
+ .workspace #messagesPanel #chatPhoneCalls {margin-top:10px;}
 }
+
 
 .workspace #personalFiles .files-heading-bar h2 {margin:0;font-size:1.2rem;}
 .workspace #filesPanel .files-heading-bar h2 {font-size:clamp(1.45rem,3vw,1.85rem);}
