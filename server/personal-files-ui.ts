@@ -37,17 +37,32 @@ export const personalFilesMarkup = `
       <div id="filesList" class="work-list"></div>
     </div>
     <aside id="inlineFilePreview" aria-labelledby="inlineFileTitle" hidden>
-      <h4 id="inlineFileTitle">File preview</h4>
+      <div class="files-toolbar"><h4 id="inlineFileTitle">File preview</h4><button type="button" class="files-secondary" id="openFullFilePreview" hidden>Open viewer</button></div>
       <div id="inlineFileContent"></div>
       <nav id="inlineFilePages" class="files-controls" aria-label="Preview pages" hidden></nav>
     </aside>
   </div>
   <dialog id="filePreviewDialog" aria-labelledby="filePreviewTitle">
-    <div class="files-toolbar"><h3 id="filePreviewTitle"></h3><button type="button" id="closeFilePreview">Close preview</button></div>
-    <div id="filePreviewContent"></div>
-    <nav id="filePreviewNav" class="files-controls" aria-label="Preview pages" hidden>
-
-    </nav>
+    <div id="fileViewerShell">
+      <div class="file-viewer-header">
+        <div class="file-viewer-identity"><span id="filePreviewType"></span><h3 id="filePreviewTitle"></h3></div>
+        <div class="file-viewer-actions">
+          <a id="downloadFilePreview">Download</a>
+          <button type="button" id="toggleFileFullscreen" aria-pressed="false">Full screen</button>
+          <button type="button" id="closeFilePreview" aria-label="Close preview">Close</button>
+        </div>
+      </div>
+      <div id="filePreviewContent" tabindex="0" role="region" aria-label="File content"></div>
+      <div id="fileViewerFooter">
+        <nav id="filePreviewNav" class="files-controls" aria-label="Preview pages" hidden></nav>
+        <div id="fileZoomControls" class="file-viewer-actions" role="group" aria-label="Image zoom" hidden>
+          <button type="button" id="zoomFileOut" aria-label="Zoom out">−</button>
+          <button type="button" id="zoomFileFit">Fit</button>
+          <button type="button" id="zoomFileIn" aria-label="Zoom in">+</button>
+          <span id="fileZoomValue" aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
   </dialog>
   <dialog id="fileDialog" aria-labelledby="fileDialogTitle">
     <h3 id="fileDialogTitle"></h3>
@@ -176,6 +191,8 @@ function makeFileLabel(item,folder) {
 function resetInlineFile() {
   inlineSelection='';
   inlineRequest++;
+  fileEl('openFullFilePreview').hidden=true;
+  fileEl('openFullFilePreview').onclick=null;
   fileEl('inlineFileTitle').textContent='File preview';
   fileEl('inlineFileContent').replaceChildren(paragraph('Select a file to preview it here.'));
   fileEl('inlineFilePages').hidden=true;
@@ -183,6 +200,8 @@ function resetInlineFile() {
 async function selectInlineFile(item) {
   resetInlineFile();
   inlineSelection=item.id;
+  fileEl('openFullFilePreview').hidden=false;
+  fileEl('openFullFilePreview').onclick=()=>openFilePreview(item);
   const attempt=inlineRequest;
   renderPersonalFiles();
   const content=fileEl('inlineFileContent');
@@ -386,13 +405,72 @@ fileEl('uploadFiles').onchange = async event => {
 };
 
 const previewDialog = fileEl('filePreviewDialog');
-let previewRequest = 0;
-fileEl('closeFilePreview').onclick = () => previewDialog.close();
+const fileViewerShell = fileEl('fileViewerShell');
+const fileFullscreenButton = fileEl('toggleFileFullscreen');
+const viewerContent = fileEl('filePreviewContent');
+let previewRequest = 0, viewerImage, fileZoom = 0;
+function setViewerExpanded(expanded) {
+  previewDialog.classList.toggle('file-viewer-expanded',expanded);
+  fileFullscreenButton.textContent = expanded ? 'Exit full screen' : 'Full screen';
+  fileFullscreenButton.setAttribute('aria-pressed',String(expanded));
+}
+function viewerIsFullscreen() {
+  return (document.fullscreenElement || document.webkitFullscreenElement) === fileViewerShell;
+}
+async function exitViewerFullscreen() {
+  if (!viewerIsFullscreen()) return;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  try { await exit?.call(document); } catch {}
+}
+fileFullscreenButton.onclick = async () => {
+  if (previewDialog.classList.contains('file-viewer-expanded')) {
+    await exitViewerFullscreen();
+    setViewerExpanded(false);
+    return;
+  }
+  setViewerExpanded(true);
+  const enter = fileViewerShell.requestFullscreen || fileViewerShell.webkitRequestFullscreen;
+  try { await enter?.call(fileViewerShell); } catch { /* Keep the viewport-sized viewer. */ }
+};
+let viewerWasFullscreen = false;
+function onViewerFullscreenChange() {
+  const active = viewerIsFullscreen();
+  if (viewerWasFullscreen && !active) setViewerExpanded(false);
+  viewerWasFullscreen = active;
+}
+document.addEventListener('fullscreenchange',onViewerFullscreenChange);
+document.addEventListener('webkitfullscreenchange',onViewerFullscreenChange);
+fileEl('closeFilePreview').onclick = async () => {
+  await exitViewerFullscreen();
+  previewDialog.close();
+};
+previewDialog.addEventListener('cancel',event => {
+  if (!previewDialog.classList.contains('file-viewer-expanded')) return;
+  event.preventDefault();
+  fileFullscreenButton.click();
+});
 previewDialog.addEventListener('close', () => {
   ++previewRequest;
-  fileEl('filePreviewContent').replaceChildren();
+  void exitViewerFullscreen();
+  setViewerExpanded(false);
+  viewerContent.replaceChildren();
   fileEl('filePreviewNav').hidden = true;
+  fileEl('fileZoomControls').hidden = true;
+  viewerImage = undefined;
 });
+function updateFileZoom() {
+  if (!viewerImage) return;
+  const fitted = fileZoom === 0;
+  viewerImage.classList.toggle('file-image-zoomed',!fitted);
+  viewerImage.style.width = fitted ? '' : fileZoom + '%';
+  fileEl('fileZoomValue').textContent = fitted ? 'Fit' : fileZoom + '%';
+  fileEl('zoomFileOut').disabled = fitted || fileZoom <= 125;
+  fileEl('zoomFileIn').disabled = fileZoom >= 300;
+  fileEl('zoomFileFit').disabled = fitted;
+}
+fileEl('zoomFileIn').onclick = () => { fileZoom = fileZoom ? Math.min(300,fileZoom+25) : 125; updateFileZoom(); };
+fileEl('zoomFileOut').onclick = () => { fileZoom = Math.max(125,fileZoom-25); updateFileZoom(); };
+fileEl('zoomFileFit').onclick = () => { fileZoom = 0; updateFileZoom(); viewerContent.scrollTo(0,0); };
 function renderFilePreview(item,data,content,nav) {
   content.replaceChildren();
   nav.replaceChildren();
@@ -413,6 +491,10 @@ function renderFilePreview(item,data,content,nav) {
   const next=fileButton('Next',()=>{if(page<data.pages.length-1){page++;display();}});
   function display(){
     image.src=data.pages[page];
+    if(content===viewerContent) {
+      viewerContent.scrollTo(0,0);
+      updateFileZoom();
+    }
     image.alt=item.name+' · Page '+(page+1);
     pageLabel.textContent='Page '+(page+1)+' of '+data.pages.length;
     prev.disabled=page===0;
@@ -421,6 +503,11 @@ function renderFilePreview(item,data,content,nav) {
   nav.append(prev,pageLabel,next);
   nav.hidden=data.pages.length<2;
   content.append(image);
+  if(content===viewerContent) {
+    viewerImage = image;
+    fileZoom = 0;
+    fileEl('fileZoomControls').hidden = false;
+  }
   display();
 }
 async function openFilePreview(item) {
@@ -428,6 +515,11 @@ async function openFilePreview(item) {
   const content=fileEl('filePreviewContent');
   const nav=fileEl('filePreviewNav');
   fileEl('filePreviewTitle').textContent=item.name;
+  const extension = item.name.includes('.') ? item.name.split('.').pop().toUpperCase() : '';
+  fileEl('filePreviewType').textContent = extension ? extension + ' preview' : 'File preview';
+  fileEl('downloadFilePreview').href = '/api/account/personal-files/'+encodeURIComponent(item.id)+'/download';
+  fileEl('fileZoomControls').hidden=true;
+  viewerImage = undefined;
   content.replaceChildren(paragraph('Loading preview…'));
   nav.hidden=true;
   previewDialog.showModal();
