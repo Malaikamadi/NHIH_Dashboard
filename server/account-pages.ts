@@ -14,7 +14,7 @@ ${connectStyles}
 ${directCallsStyles}
 ${hubFeedStyles}
 ${googleWorkspaceStyles}
-</style></head><body${workspacePage?' class="workspace"':' class="staff-auth"'}><button type="button" id="authTheme" class="staff-theme" data-staff-theme${workspacePage?' hidden':''}><span class="theme-icon" aria-hidden="true"></span><span class="theme-label"></span></button><main><header${workspacePage?' hidden':''}><img class="staff-login-logo" src="/desk-logo.jpg" alt="Ministry of Health emblem"><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1 id="productName">NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2 id="accessHeading"${workspacePage?' hidden':''}>${activate?'Activate your account':'Sign in'}</h2><p id="accessIntro"${workspacePage?' hidden':''}>${workspacePage?'':activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form"${workspacePage?' hidden':''}><label for="username">${activate?'Username':'Username or Email'}</label><input id="username" autocomplete="username" required minlength="3" maxlength="${activate?100:254}" placeholder="${activate?'Choose a username':'Enter your username or email'}"><label for="password">Password</label><div class="staff-password-field"><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024" placeholder="Enter your password"><button type="button" id="revealPassword" aria-pressed="false">Show</button></div>${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" required>':'<div class="staff-login-options"><label><input type="checkbox" id="rememberLogin"> Remember username or email</label><button type="button" id="forgotPassword">Forgot password?</button></div>'}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><details id="staffLoginHelp"${workspacePage?' hidden':''}><summary>Need help accessing your account?</summary><p>Contact your NHIH system administrator to request help with your Staff Access account.</p></details><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><header class="connect-identity">
+</style></head><body${workspacePage?' class="workspace"':' class="staff-auth"'}><button type="button" id="authTheme" class="staff-theme" data-staff-theme${workspacePage?' hidden':''}><span class="theme-icon" aria-hidden="true"></span><span class="theme-label"></span></button><main><header${workspacePage?' hidden':''}><img class="staff-login-logo" src="/desk-logo.jpg" alt="Ministry of Health emblem"><small>MINISTRY OF HEALTH · SIERRA LEONE</small><h1 id="productName">NHIH Staff Access</h1><p>National Health Information Hub</p></header><h2 id="accessHeading"${workspacePage?' hidden':''}>${activate?'Activate your account':'Sign in'}</h2><p id="accessIntro"${workspacePage?' hidden':''}>${workspacePage?'':activate?'Choose your own username and a password of at least 12 characters.':'Use your individual staff credentials.'}</p><form id="form" novalidate${workspacePage?' hidden':''}><label for="username">${activate?'Username':'Username or Email'}</label><input id="username" autocomplete="username" required minlength="3" maxlength="${activate?100:254}" placeholder="${activate?'Choose a username':'Enter your username or email'}"><p id="usernameError" class="credential-field-error" hidden></p><label for="password">Password</label><div class="staff-password-field"><input id="password" type="password" autocomplete="${activate?'new-password':'current-password'}" required minlength="${activate?12:1}" maxlength="1024" placeholder="Enter your password"><button type="button" id="revealPassword" aria-pressed="false">Show</button></div><p id="passwordError" class="credential-field-error" hidden></p>${activate?'<label for="confirm">Confirm password</label><input id="confirm" type="password" autocomplete="new-password" maxlength="1024" required><p id="confirmError" class="credential-field-error" hidden></p>':'<div class="staff-login-options"><label><input type="checkbox" id="rememberLogin"> Remember username or email</label><button type="button" id="forgotPassword">Forgot password?</button></div>'}<button id="submit">${activate?'Activate account':'Sign in'}</button></form><details id="staffLoginHelp"${workspacePage?' hidden':''}><summary>Need help accessing your account?</summary><p>Contact your NHIH system administrator to request help with your Staff Access account.</p></details><p id="status" role="status" aria-live="polite"></p><section id="profile" hidden><header class="connect-identity">
   <div class="staff-brand">
     <button type="button" id="sidebarToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="staffSidebar">${staffIcon('menu')}</button>
     <img class="workspace-emblem" src="/desk-logo.jpg" alt=""><div class="connect-brand"><p>Ministry of Health · Sierra Leone</p><strong>NHIH Connect</strong><span class="workspace-brand-name">National Health Information Hub</span></div>
@@ -60,7 +60,98 @@ ${staffHomeMarkup}</article>
 <div id="teamResources" class="team-resources" hidden>
 <details id="teamRoster" open hidden><summary id="rosterTitle">Team roster</summary><div id="rosterMembers" class="work-list"></div></details>
 <section><h3>Shared document links</h3><div id="teamDocuments" class="work-list"></div></section></div><div id="teamFilesSlot" hidden></div></article><article class="tile" id="liveSessionsPanel" hidden>${liveRoomMarkup}</article><article class="tile" id="groupManagement" hidden><h2>Functional group membership</h2><p>Import enabled staff accounts into All NHIH Staff so that tasks can be assigned before organizing functional groups.</p><button id="importStaffRoster" type="button">Import NHIH staff roster</button><h3>Staff roster</h3><label for="departmentFilter">Department group</label><select id="departmentFilter"><option value="">All departments</option></select><div class="connect-table" role="region" aria-label="Staff roster" tabindex="0"><table><thead><tr><th scope="col">Staff member</th><th scope="col">Department</th><th scope="col">Suggested group</th><th scope="col">Staff Access</th></tr></thead><tbody id="staffDepartmentRoster"></tbody></table></div><form id="groupMembershipForm"><label for="membershipGroup">Functional group</label><select id="membershipGroup" required></select><label for="membershipStaff">Staff account</label><select id="membershipStaff" required></select><button id="addGroupMember" disabled>Add to group</button></form><p id="membershipStatus" role="status"></p><h3>Group members</h3><ul id="membershipRoster"></ul></article><article class="tile" id="admin" hidden><h2>Hub Management</h2><p>Staff onboarding and account administration.</p><button id="openInvite" type="button">Invite Staff</button><form id="inviteForm" hidden><label for="inviteMember">Staff member</label><select id="inviteMember" required></select><label for="inviteEmail">Email</label><input id="inviteEmail" type="email" maxlength="254" required><label for="inviteGroup">Functional group</label><input id="inviteGroup" maxlength="100" required><div class="team-actions invite-actions"><button id="createInvite" type="submit" value="link">Generate link</button><button id="emailInvite" type="submit" value="email">Send invitation email</button></div><div id="inviteResult" hidden><strong>Invitation link ready</strong><button type="button" id="copyInvite">Copy link</button></div><p id="inviteStatus" role="status"></p></form></article>${messagesMarkup}${directCallsMarkup}</div></div></section></main><script>
-const activation=${activate};const isWorkspace=${workspacePage};const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit'),profile=document.getElementById('profile');async function request(path,body){const r=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(Error(r.status===500?'Service unavailable':data.error||'Request failed'),{status:r.status});return data}let current;function show(data){if(!isWorkspace){location.replace('/staff/workspace');return}current=data;document.querySelector('[data-panel=groupManagement]').hidden=!data.roles.includes('operations_manager');document.body.classList.add('workspace');document.getElementById('productName').textContent='NHIH Connect';document.getElementById('accessHeading').hidden=true;document.getElementById('accessIntro').hidden=true;document.getElementById('team').textContent=data.groups.join(', ');document.querySelector('[data-panel=admin]').hidden=!data.roles.includes('super_admin');document.getElementById('personalGroups').textContent=data.groups.join(', ')||'No group assigned';document.getElementById('team').textContent=data.groups.length?'Your functional groups: '+data.groups.join(', '):'No team assigned.';form.hidden=true;profile.hidden=false;document.getElementById('name').textContent=data.full_name;document.getElementById('role').textContent=data.job_title;document.getElementById('mobileStaffName').textContent=data.full_name;document.getElementById('mobileStaffRole').textContent=data.job_title;document.getElementById('workspaceWelcome').textContent='Welcome back, '+data.full_name;const groupList=document.getElementById('workspaceGroups');groupList.replaceChildren(...(data.groups.length?data.groups:['No group assigned']).map(group=>{const chip=document.createElement('span');chip.textContent=group;return chip}));document.getElementById('newAnnouncement').hidden=!data.roles.some(role=>['operations_manager','super_admin'].includes(role));status.textContent='';refreshHubFeed();loadWorkspace();void loadStaffProfile()}if(activation&&!/^[A-Za-z0-9_-]{43}$/.test(token)){submit.disabled=true;status.textContent='Open a valid invitation link.'}form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{const username=document.getElementById('username').value.trim(),password=document.getElementById('password').value;if(activation){if(password!==document.getElementById('confirm').value)throw Error('Passwords do not match');await request('activate',{token,username,password});form.reset();form.hidden=true;status.textContent='Account activated. ';const a=document.createElement('a');a.href='/api/account/sign-in';a.textContent='Continue to sign in';status.append(a)}else{const account=await request('login',{username,password});try{const remember=document.getElementById('rememberLogin');if(remember?.checked)localStorage.setItem('nhih-staff-login',username);else localStorage.removeItem('nhih-staff-login')}catch{} show(account);form.reset()}}catch(e){status.textContent=e.message}finally{submit.disabled=false}};document.getElementById('logout').onclick=async()=>{try{await request('logout',{});location.replace('/api/account/sign-in')}catch(e){status.textContent=e.message}};
+const activation=${activate};const isWorkspace=${workspacePage};const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit'),profile=document.getElementById('profile');async function request(path,body){const r=await fetch('/api/account/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Object.assign(Error(r.status===500?'Service unavailable':data.error||'Request failed'),{status:r.status});return data}let current;function show(data){if(!isWorkspace){location.replace('/staff/workspace');return}current=data;document.querySelector('[data-panel=groupManagement]').hidden=!data.roles.includes('operations_manager');document.body.classList.add('workspace');document.getElementById('productName').textContent='NHIH Connect';document.getElementById('accessHeading').hidden=true;document.getElementById('accessIntro').hidden=true;document.getElementById('team').textContent=data.groups.join(', ');document.querySelector('[data-panel=admin]').hidden=!data.roles.includes('super_admin');document.getElementById('personalGroups').textContent=data.groups.join(', ')||'No group assigned';document.getElementById('team').textContent=data.groups.length?'Your functional groups: '+data.groups.join(', '):'No team assigned.';form.hidden=true;profile.hidden=false;document.getElementById('name').textContent=data.full_name;document.getElementById('role').textContent=data.job_title;document.getElementById('mobileStaffName').textContent=data.full_name;document.getElementById('mobileStaffRole').textContent=data.job_title;document.getElementById('workspaceWelcome').textContent='Welcome back, '+data.full_name;const groupList=document.getElementById('workspaceGroups');groupList.replaceChildren(...(data.groups.length?data.groups:['No group assigned']).map(group=>{const chip=document.createElement('span');chip.textContent=group;return chip}));document.getElementById('newAnnouncement').hidden=!data.roles.some(role=>['operations_manager','super_admin'].includes(role));status.textContent='';refreshHubFeed();loadWorkspace();void loadStaffProfile()}
+function credentialFeedback(ids,output) {
+  const fields=ids.map(id=>document.getElementById(id));
+  function fieldError(field,message) {
+    const hint=document.getElementById(field.id+'Error');
+    hint.textContent=message;
+    hint.hidden=!message;
+    if(message){
+      field.setAttribute('aria-invalid','true');
+      field.setAttribute('aria-describedby',hint.id);
+    }else{
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    }
+  }
+  function showErrors(errors) {
+    for(const field of fields)fieldError(field,errors[field.id]||'');
+    fields.find(field=>errors[field.id])?.focus();
+  }
+  function setStatus(message,error=false) {
+    output.classList.toggle('credential-error-status',error);
+    output.textContent=message;
+  }
+  for(const field of fields)field.addEventListener('input',()=>{
+    fieldError(field,'');
+    if(output.classList.contains('credential-error-status'))setStatus('');
+  });
+  function clearMatchingError(id,message) {
+    const field=fields.find(field=>field.id===id);
+    if(field&&document.getElementById(id+'Error').textContent===message)fieldError(field,'');
+  }
+  return {showErrors,setStatus,clearMatchingError};
+}
+const credentialBytes=value=>new TextEncoder().encode(value).length;
+const loginUser=document.getElementById('username');
+const loginPassword=document.getElementById('password');
+const activationConfirmation=document.getElementById('confirm');
+const loginFeedback=credentialFeedback(activation?['username','password','confirm']:['username','password'],status);
+const loginCredentialError='Incorrect username, email, or password.';
+loginUser.addEventListener('input',()=>loginFeedback.clearMatchingError('password',loginCredentialError));
+if(activation)loginPassword.addEventListener('input',()=>loginFeedback.clearMatchingError('confirm','Passwords do not match.'));
+if(activation&&!/^[A-Za-z0-9_-]{43}$/.test(token)){
+  submit.disabled=true;
+  loginFeedback.setStatus('Open a valid invitation link.',true);
+}
+form.onsubmit=async event=>{
+  event.preventDefault();
+  if(submit.disabled)return;
+  const username=loginUser.value.trim(),password=loginPassword.value;
+  const errors={};
+  if(!username)errors.username=activation?'Enter a username.':'Enter your username or email.';
+  else if(activation&&!/^[a-zA-Z0-9][a-zA-Z0-9._-]{2,99}$/.test(username))
+    errors.username='Use 3 to 100 letters, numbers, dots, underscores or hyphens, starting with a letter or number.';
+  else if(!activation&&(username.length<3||username.length>254))errors.username='Enter a valid username or email.';
+  if(!password)errors.password='Enter your password.';
+  else if(activation&&password.length<12)errors.password='Use at least 12 characters.';
+  else if(credentialBytes(password)>1024)errors.password='Enter a shorter password.';
+  if(activation){
+    if(!activationConfirmation.value)errors.confirm='Confirm your password.';
+    else if(password!==activationConfirmation.value)errors.confirm='Passwords do not match.';
+  }
+  loginFeedback.setStatus('');
+  loginFeedback.showErrors(errors);
+  if(Object.keys(errors).length)return;
+  submit.disabled=true;
+  try{
+    if(activation){
+      await request('activate',{token,username,password});
+      form.reset();
+      form.hidden=true;
+      loginFeedback.setStatus('Account activated. ');
+      const link=document.createElement('a');
+      link.href='/api/account/sign-in';
+      link.textContent='Continue to sign in';
+      status.append(link);
+    }else{
+      const account=await request('login',{username,password});
+      try{
+        if(document.getElementById('rememberLogin')?.checked)localStorage.setItem('nhih-staff-login',username);
+        else localStorage.removeItem('nhih-staff-login');
+      }catch{}
+      show(account);
+      form.reset();
+    }
+  }catch(error){
+    if(!activation&&error.status===401){
+      if(loginUser.value.trim()===username&&loginPassword.value===password)loginFeedback.showErrors({password:loginCredentialError});
+      else loginFeedback.setStatus(loginCredentialError,true);
+    }else loginFeedback.setStatus(error.message,true);
+  }finally{submit.disabled=false;}
+};
+document.getElementById('logout').onclick=async()=>{try{await request('logout',{});location.replace('/api/account/sign-in')}catch(e){status.textContent=e.message}};
 
 let pendingStaffPeer;
 const workspaceButtons = [...document.querySelectorAll('.workspace-nav button')];

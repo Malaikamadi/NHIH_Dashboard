@@ -809,4 +809,24 @@ body.staff-auth {min-height:100dvh;background:radial-gradient(ellipse at top lef
 #chat .chat-header-actions .staff-icon {width:20px;height:20px;}
 #chat #chatDetailsToggle {color:var(--connect-ink);background:var(--connect-paper);border-color:var(--connect-line);}
 #chat #chatDetailsToggle[aria-expanded=true] {color:var(--connect-accent);background:var(--connect-bg,var(--connect-paper));}
+
+
+
+body {--credential-error-ink:#a72528;--credential-error-line:#be373a;}
+[data-theme=dark] body {--credential-error-ink:#ffaaaa;--credential-error-line:#ff8589;}
+body :is(#form,#staffPasswordForm) input[aria-invalid=true] {
+  border-color:var(--credential-error-line);
+  box-shadow:0 0 0 1px var(--credential-error-line);
+}
+body :is(#form,#staffPasswordForm) input[aria-invalid=true]:focus-visible {
+  outline:2px solid var(--credential-error-line);
+  outline-offset:2px;
+}
+body :is(#form,#staffPasswordForm) .credential-field-error {
+  margin:6px 0 8px;
+  color:var(--credential-error-ink);
+  font-size:.88rem;
+  font-weight:600;
+}
+body :is(#status,#staffPasswordStatus).credential-error-status {color:var(--credential-error-ink);}
 `
