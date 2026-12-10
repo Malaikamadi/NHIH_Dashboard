@@ -124,12 +124,24 @@ body.workspace main > header p { margin: 0; font-size: .9rem; }
 #fileDialog::backdrop { background: #102b3377; }
 #fileDialog h3 { margin: 0 0 12px; }
 #fileDialog form > button,#closeFileDialog { margin-top: 12px; }
-#filePreviewDialog { width:min(900px,calc(100% - 24px)); max-height:calc(100% - 24px); box-sizing:border-box; border:1px solid #bacdd0; border-radius:16px; padding:16px; color:var(--connect-ink); }
+#filePreviewDialog { width:min(1200px,calc(100% - 16px)); max-height:calc(100% - 24px); box-sizing:border-box; border:1px solid #bacdd0; border-radius:16px; padding:16px; color:var(--connect-ink); }
 #filePreviewDialog::backdrop { background:#102b3377; }
 #filePreviewDialog .files-toolbar { margin-top:0; }
 #filePreviewDialog h3 { margin:0; overflow-wrap:anywhere; min-width:0; }
 #filePreviewContent img { display:block; max-width:100%; max-height:68vh; margin:auto; object-fit:contain; }
 #filePreviewContent pre { padding:12px; background:#f2f7f7; white-space:pre-wrap; overflow-wrap:anywhere; }
+#filePreviewContent .file-viewer-page, #inlineFileContent .file-viewer-page {overflow:auto;max-height:68dvh;background:#edf2f3;border-radius:8px;}
+#filePreviewContent .file-viewer-page img, #inlineFileContent .file-viewer-page img {display:block;max-width:100%;max-height:none;height:auto;}
+#filePreviewContent .file-viewer-page img[hidden], #inlineFileContent .file-viewer-page img[hidden] {display:none;}
+#filePreviewContent .file-viewer-page.actual-size img, #inlineFileContent .file-viewer-page.actual-size img {max-width:none;margin:0;}
+#filePreviewContent, #inlineFileContent {margin-top:10px;}
+#filePreviewNav input, #inlineFilePages input {width:5em;}
+.file-preview-sheets {display:flex;gap:4px;overflow-x:auto;padding:6px 0;}
+.file-preview-sheets button {flex:none;}
+.file-preview-sheets button[aria-pressed="true"] {background:#123f44;color:white;}
+.file-preview-table {border-collapse:collapse;min-width:100%;background:#fff;}
+.file-preview-table th, .file-preview-table td {padding:6px 10px;border:1px solid #bacdd0;white-space:pre;vertical-align:top;text-align:left;}
+.file-preview-table th {position:sticky;left:0;background:#edf2f3;}
 #filePreviewNav { margin-top:10px; justify-content:center; }
 @media(max-width:420px) {
   .files-toolbar input { width: 100%; }
