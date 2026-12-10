@@ -28,7 +28,7 @@ const callAudio = callEl('directCallAudio');
 const callStart = callEl('directCallStart');
 const callRequest = (path, body) => request('direct-calls/' + path,body);
 let callConfig, callConnection, callMicrophone, selectedCall, callOfferApplied=false;
-let callPolling=false, callWorking=false, callNotice, latestMissed, callDisconnectTimer;
+let callPolling=false, callWorking=false, callNotice, latestMissed, callDisconnectTimer, callConnectTimer;
 const closedCallStates = ['declined','ended','missed'];
 
 function callFeedback(message) {
@@ -45,6 +45,7 @@ function callRender() {
   callEl('answerDirectCall').hidden = callEl('declineDirectCall').hidden = !incoming;
   callEl('answerDirectCall').disabled = callEl('declineDirectCall').disabled = callWorking;
   callEl('endDirectCall').hidden = !selectedCall || incoming;
+  callEl('endDirectCall').disabled = callWorking;
   callEl('muteDirectCall').hidden = !active;
   callEl('dismissDirectCall').hidden = !!selectedCall;
   if (!active) callEl('playDirectCall').hidden = true;
@@ -52,6 +53,7 @@ function callRender() {
 }
 function callRelease() {
   clearTimeout(callDisconnectTimer);
+  clearTimeout(callConnectTimer);
   if (callConnection) callConnection.close();
   callConnection=undefined;
   callMicrophone?.getTracks().forEach(track=>track.stop());
@@ -74,23 +76,50 @@ async function callPeerConnection() {
   pc.onconnectionstatechange = () => {
     if (callConnection!==pc) return;
     clearTimeout(callDisconnectTimer);
-    if (pc.connectionState==='connected') callFeedback('Connected');
-    if (pc.connectionState==='failed') void finishCall('end','Connection failed. Try another network.');
+    if (pc.connectionState==='connected') {
+      clearTimeout(callConnectTimer);
+      callFeedback('Connected');
+    }
+    if (pc.connectionState==='failed' && selectedCall?.state==='active') callAudioFailed();
     if (pc.connectionState==='disconnected') callDisconnectTimer=setTimeout(()=>{
       if (callConnection===pc && pc.connectionState==='disconnected') void finishCall('end','Connection lost.');
     },8000);
   };
   return pc;
 }
+function callAudioFailed() {
+  const relayConfigured=callConfig.iceServers.some(server=>[server.urls].flat().some(url=>/^turns?:/i.test(url)));
+  const message=relayConfigured
+    ? 'Audio could not connect. Try calling again.'
+    : 'Audio could not connect directly. Try again on the same Wi-Fi, or ask ICT to set up a call relay.';
+  void finishCall('end',message);
+}
+function callAwaitAudio(pc) {
+  clearTimeout(callConnectTimer);
+  if (pc.connectionState==='connected') {
+    callFeedback('Connected');
+    return;
+  }
+  if (pc.connectionState==='failed') {
+    callAudioFailed();
+    return;
+  }
+  callFeedback('Connecting audio…');
+  callConnectTimer=setTimeout(()=>{
+    if (callConnection===pc && pc.connectionState!=='connected') callAudioFailed();
+  },20000);
+}
 async function callDescription(pc, description) {
   await pc.setLocalDescription(description);
   if (pc.iceGatheringState!=='complete') await new Promise(resolve=>{
     const finished=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',onChange);resolve();};
     const onChange=()=>{if(pc.iceGatheringState==='complete')finished();};
-    const timer=setTimeout(finished,6500);
+    const timer=setTimeout(finished,12000);
     pc.addEventListener('icegatheringstatechange',onChange);onChange();
   });
-  return pc.localDescription.sdp;
+  const sdp=pc.localDescription?.sdp;
+  if (!sdp || !sdp.includes('a=candidate:')) throw Error('No audio connection was found. Check your network and try again.');
+  return sdp;
 }
 async function finishCall(action, notice) {
   const id=selectedCall?.id;
@@ -129,7 +158,7 @@ callEl('answerDirectCall').onclick=async()=>{
     const answer=await callDescription(pc,await pc.createAnswer());
     await callRequest('session/'+id,{action:'accept',answer});
     selectedCall.state='active';
-    callFeedback('Connecting audio…');
+    callAwaitAudio(pc);
   } catch(error) { await finishCall('decline',error.message); }
   finally { callWorking=false;callRender(); }
 };
@@ -175,14 +204,19 @@ async function refreshDirectCalls() {
         callNotice=row?.state==='declined'?'Call declined.':row?.state==='missed'?'No answer.':'Call ended.';
         callFeedback(callNotice);
       } else {
-        if (row.state==='active'&&selectedCall.state==='ringing') callFeedback('Connecting audio…');
+        const justAccepted=row.state==='active'&&selectedCall.state==='ringing';
         selectedCall=row;
+        if (justAccepted && callConnection) callAwaitAudio(callConnection);
         if (row.state==='active'&&row.caller===current.id&&callConnection&&!callOfferApplied) {
           const pc=callConnection;
           const signal=await callRequest('session/'+row.id);
           if (pc===callConnection && signal.answer) {
-            await pc.setRemoteDescription({type:'answer',sdp:signal.answer});
-            callOfferApplied=true;
+            try {
+              await pc.setRemoteDescription({type:'answer',sdp:signal.answer});
+              if (pc===callConnection) callOfferApplied=true;
+            } catch {
+              if (pc===callConnection) await finishCall('end','The audio connection could not be set up. Try calling again.');
+            }
           }
         }
       }
