@@ -35,6 +35,7 @@ import * as staff from './staff'
 import * as accounts from './account-auth'
 import { registerHubFeed } from './hub-feed'
 import { registerStaffAnnouncements } from './staff-announcements'
+import { registerStaffOnboarding } from './staff-onboarding'
 import { registerStaffAccountProfile } from './staff-account-profile'
 import * as chat from './direct-messages'
 import * as activation from './staff-activation'
@@ -607,6 +608,7 @@ api.post('/account/logout',async c=>{
   return c.json({ok:true})
 })
 registerStaffAnnouncements(api)
+registerStaffOnboarding(api)
 registerHubFeed(api)
 registerStaffAccountProfile(api, refreshStaffRoster)
 api.get('/connect/overview',async c=>c.json(await chat.overview(getCookie(c,'nhih_session')??'')))
