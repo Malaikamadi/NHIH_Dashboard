@@ -149,13 +149,23 @@ body.workspace main > header p { margin: 0; font-size: .9rem; }
 #fileViewerFooter:not(:has(nav:not([hidden]),#fileZoomControls:not([hidden]))) {display:none;}
 #fileZoomControls {margin-inline-start:auto;}
 #fileZoomValue {min-width:3ch;font-size:.85rem;color:var(--connect-muted);}
+#inlineFileContent .file-viewer-page {max-width:100%;overflow:auto;}
+.file-viewer-page.actual-size img {width:auto;max-width:none;max-height:none;}
+#inlineFileContent .file-viewer-page img {background:#fff;}
+.file-preview-sheets {display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.file-preview-table {border-collapse:collapse;min-width:100%;color:var(--connect-ink);background:var(--connect-paper);}
+.file-preview-table :is(td,th) {padding:6px 10px;border:1px solid var(--connect-line);white-space:pre-wrap;vertical-align:top;}
+.file-preview-table th {background:var(--connect-bg);text-align:right;}
+#filePreviewNav input,#inlineFilePages input {width:5.2em;margin:0;padding:6px;}
+#filePreviewNav .file-preview-sheets {width:100%;}
+
 @media(max-width:620px) {
   #filePreviewDialog {width:calc(100% - 12px);height:calc(100% - 12px);border-radius:10px;}
   .file-viewer-header,#fileViewerFooter {padding:8px;}
   .file-viewer-actions {gap:5px;}
   #filePreviewDialog :is(button,#downloadFilePreview) {padding:6px 9px;}
 }
-#filePreviewContent pre { padding:12px; background:#f2f7f7; white-space:pre-wrap; overflow-wrap:anywhere; }
+#filePreviewContent pre {padding:12px;background:var(--connect-paper);color:var(--connect-ink);white-space:pre-wrap;overflow-wrap:anywhere;}
 #filePreviewNav { margin-top:10px; justify-content:center; }
 @media(max-width:420px) {
   .files-toolbar input { width: 100%; }

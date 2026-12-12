@@ -18,6 +18,12 @@ ENV NODE_ENV=production
 ENV PORT=8787
 ENV PERSISTENCE=postgres
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils libheif-examples \
+       fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 RUN npm ci && npm cache clean --force
 
