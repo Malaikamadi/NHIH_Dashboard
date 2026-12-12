@@ -20,6 +20,7 @@ async function main() {
   ]
   const inviter=randomUUID(), group=randomUUID(), secondGroup=randomUUID()
   let testCallId: string | undefined
+  let onboardingCreated = false
   try {
     // These test objects are removed in finally regardless of assertion outcome.
     await db.query('INSERT INTO staff_profiles(member_id,full_name,job_title,department,active) VALUES($1,$2,$3,$4,true),($5,$6,$7,$8,true),($9,$10,$11,$12,true)',
@@ -213,12 +214,39 @@ async function main() {
     assert(inbox.some((entry: {id: string})=>entry.id===testCallId))
     assert.equal((await directCall(sessions[1],'session/'+testCallId,{action:'accept',answer:'test answer'})).status,200)
     assert.equal((await directCall(sessions[0],'session/'+testCallId,{action:'end'})).status,200)
+    const onboarding = (session: string, suffix = '', body?: object) =>
+      app.request('http://localhost:8788/api/account/onboarding' + suffix, {
+        method: body ? 'POST' : 'GET',
+        headers: { origin: 'http://localhost:8788', 'content-type': 'application/json', cookie: 'nhih_session=' + session },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+    const plan = {
+      memberId: participants[0].id, supervisor: 'EMR Team Lead', buddy: 'Field Officer',
+      orientation: '2026-12-14T10:00:00.000Z', venue: 'Conference Room',
+      assignment: 'Review the readiness checklist', access: 'Training environment',
+    }
+    assert.equal((await onboarding(sessions[0], '/manage', plan)).status, 403)
+    assert.equal((await onboarding(managerSession, '/manage', plan)).status, 200)
+    onboardingCreated = true
+    assert.equal(await (await onboarding(sessions[1])).json(), null)
+    const firstGuide = await (await onboarding(sessions[0])).json()
+    assert.equal(firstGuide.supervisor, plan.supervisor)
+    assert.equal((await onboarding(sessions[0], '/read', { version: firstGuide.guide_version })).status, 200)
+    assert.equal((await onboarding(managerSession, '/manage/access', { memberId: plan.memberId, access: plan.access })).status, 200)
+    const completedPlan = await (await onboarding(sessions[0])).json()
+    assert.ok(completedPlan.guide_read_at && completedPlan.access_ready_at)
+    assert.equal((await onboarding(managerSession, '/manage', { ...plan, venue: 'Training Room' })).status, 200)
+    assert.equal((await onboarding(sessions[0], '/read', { version: firstGuide.guide_version })).status, 409)
+    const revisedPlan = await (await onboarding(sessions[0])).json()
+    assert.equal(revisedPlan.guide_read_at, null)
+    assert.ok(revisedPlan.access_ready_at)
     await logout(sessions[0])
     let revoked=false
     try{await identity(sessions[0])}catch{revoked=true}
     assert(revoked,'Logout must revoke session')
     console.log('PASS: activation single use; same-group distinct staff; combined manager roles; login; messaging privacy; unread/read; logout')
   } finally {
+    if (onboardingCreated) await db.query('DELETE FROM staff_onboarding WHERE member_id=$1',[participants[0].id])
     if (testCallId) await db.query('DELETE FROM staff_direct_calls WHERE id=$1',[testCallId])
     await db.query('DELETE FROM workspace_documents WHERE group_id IN ($1,$2)',[group,secondGroup])
     await db.query('DELETE FROM workspace_task_updates WHERE task_id IN (SELECT id FROM workspace_tasks WHERE group_id IN ($1,$2))',[group,secondGroup])
