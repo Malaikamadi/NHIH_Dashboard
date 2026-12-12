@@ -11,6 +11,11 @@ const run = promisify(execFile)
 const formats = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'])
 const maxPdfBytes = 30 * 1024 * 1024
 type PreviewDocument = { pdf: Buffer; pageCount: number }
+type PreviewPage = { bytes: Buffer; mime: 'image/png' }
+type PageCache = { bytes: number; ready: Map<number, PreviewPage>; pending: Map<number, Promise<PreviewPage>> }
+const pageCaches = new WeakMap<PreviewDocument, PageCache>()
+const maxCachedPageBytes = 6 * 1024 * 1024
+const maxCachedPages = 24
 
 export function isPaged(extension: string) {
   return formats.has(extension)
@@ -109,24 +114,49 @@ export function getPreviewDocument(extension: string, bytes: Buffer) {
   return conversion
 }
 
-export async function renderPreviewPage(document: PreviewDocument, page: number, scale = 2200) {
-  if (page > document.pageCount) throw new HttpError(404, 'Page unavailable.')
+export async function renderPreviewPage(document: PreviewDocument, page: number, extension: string) {
+  if (!Number.isSafeInteger(page) || page < 1 || page > document.pageCount) throw new HttpError(404, 'Page unavailable.')
+  const spreadsheet = extension === 'xls' || extension === 'xlsx'
+  const scale = spreadsheet ? 4400 : 1650
+  const cache = pageCaches.get(document) ?? { bytes: 0, ready: new Map(), pending: new Map() }
+  pageCaches.set(document, cache)
+  const cached = cache.ready.get(page)
+  if (cached) {
+    cache.ready.delete(page)
+    cache.ready.set(page, cached)
+    return cached
+  }
+  const pending = cache.pending.get(page)
+  if (pending) return pending
   if (activePageRenders >= 4) throw new HttpError(503, 'The viewer is busy. Try this page again.')
   activePageRenders++
-  try {
-    return await inTempDirectory(async directory => {
-      const pdfPath = join(directory, 'document.pdf')
-      const output = join(directory, 'page')
-      await writeFile(pdfPath, document.pdf, { mode: 0o600 })
-      await run('pdftoppm', [
-        '-f', String(page), '-l', String(page), '-singlefile',
-        '-scale-to', String(scale), '-png', pdfPath, output,
-      ], { timeout: 15000 })
-      return readFile(output + '.png')
-    })
-  } catch {
+  const render = inTempDirectory(async directory => {
+    const pdfPath = join(directory, 'document.pdf')
+    const output = join(directory, 'page')
+    await writeFile(pdfPath, document.pdf, { mode: 0o600 })
+    await run('pdftoppm', [
+      '-f', String(page), '-l', String(page), '-singlefile',
+      '-scale-to', String(scale), '-png', pdfPath, output,
+    ], { timeout: 15000 })
+    const bytes = await readFile(output + '.png')
+    const result = {bytes,mime:'image/png'} satisfies PreviewPage
+    if (bytes.length <= maxCachedPageBytes) {
+      while (cache.ready.size >= maxCachedPages || cache.bytes + bytes.length > maxCachedPageBytes) {
+        const oldest = cache.ready.entries().next().value
+        if (!oldest) break
+        cache.ready.delete(oldest[0])
+        cache.bytes -= oldest[1].bytes.length
+      }
+      cache.ready.set(page, result)
+      cache.bytes += bytes.length
+    }
+    return result
+  }).catch(() => {
     throw new HttpError(422, 'This page could not be displayed.')
-  } finally {
+  }).finally(() => {
     activePageRenders--
-  }
+    cache.pending.delete(page)
+  })
+  cache.pending.set(page, render)
+  return render
 }
