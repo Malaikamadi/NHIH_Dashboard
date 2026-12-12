@@ -38,8 +38,8 @@ export const personalFilesMarkup = `
     </div>
     <aside id="inlineFilePreview" aria-labelledby="inlineFileTitle" hidden>
       <div class="files-toolbar"><h4 id="inlineFileTitle">File preview</h4><button type="button" class="files-secondary" id="openFullFilePreview" hidden>Open viewer</button></div>
+      <nav id="inlineFilePages" class="files-controls" aria-label="Preview controls" hidden></nav>
       <div id="inlineFileContent"></div>
-      <nav id="inlineFilePages" class="files-controls" aria-label="Preview pages" hidden></nav>
     </aside>
   </div>
   <dialog id="filePreviewDialog" aria-labelledby="filePreviewTitle">
@@ -475,39 +475,136 @@ function renderFilePreview(item,data,content,nav) {
   content.replaceChildren();
   nav.replaceChildren();
   nav.hidden=true;
-  if(data.kind==='text'){
+  if(data.kind==='txt'){
     const text=document.createElement('pre');
     text.textContent=data.text;
-    if(data.office)content.append(paragraph('Text and cell values preview. Download to see the original layout.'));
     content.append(text);
-    if(data.truncated)content.append(paragraph('Preview truncated. Download to see the full file.'));
     return;
   }
+  if(data.kind==='csv'){
+    renderCsvPreview(data.text,content,nav);
+    return;
+  }
+  const frame=document.createElement('div');
+  frame.className='file-viewer-page';
   const image=document.createElement('img');
+  const status=paragraph('');
+  status.setAttribute('role','status');
+  status.hidden=true;
+  const retry=fileButton('Retry page',()=>display());
+  retry.hidden=true;
   const pageLabel=document.createElement('span');
   pageLabel.setAttribute('aria-live','polite');
-  let page=0;
-  const prev=fileButton('Previous',()=>{if(page>0){page--;display();}});
-  const next=fileButton('Next',()=>{if(page<data.pages.length-1){page++;display();}});
+  const paged=data.kind==='document';
+  const pageCount=paged?data.pageCount:data.pages.length;
+  const extension=item.name.split('.').pop().toLowerCase();
+  const unit=['ppt','pptx'].includes(extension)?'Slide':['xls','xlsx'].includes(extension)?'Sheet':'Page';
+  let page=1;
+  const pageNumber=document.createElement('input');
+  pageNumber.type='number';
+  pageNumber.min='1';
+  pageNumber.max=String(pageCount);
+  pageNumber.setAttribute('aria-label',unit+' number');
+  pageNumber.onchange=()=>{
+    const nextPage=pageNumber.valueAsNumber;
+    if(Number.isInteger(nextPage)&&nextPage>=1&&nextPage<=pageCount)page=nextPage;
+    display();
+  };
+  const prev=fileButton('Previous',()=>{page--;display();});
+  const next=fileButton('Next',()=>{page++;display();});
+  const zoom=fileButton('Actual size',()=>{
+    const expanded=frame.classList.toggle('actual-size');
+    zoom.textContent=expanded?'Fit to width':'Actual size';
+    zoom.setAttribute('aria-pressed',String(expanded));
+  });
+  zoom.setAttribute('aria-pressed','false');
+  const sheets=document.createElement('div');
+  sheets.className='file-preview-sheets';
+  sheets.setAttribute('role','group');
+  sheets.setAttribute('aria-label','Workbook sheets');
+  const sheetButtons=(data.sheetNames||[]).map((name,index)=>fileButton(name,()=>{
+    page=index+1;
+    display();
+  }));
+  sheets.append(...sheetButtons);
   function display(){
-    image.src=data.pages[page];
+    sheetButtons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===page-1)));
+    status.hidden=!paged;
+    status.textContent='Loading '+unit.toLowerCase()+'…';
+    retry.hidden=true;
+    image.hidden=paged;
+    frame.scrollTo(0,0);
+    image.src=paged?'/api/account/personal-files/'+encodeURIComponent(item.id)+'/preview/page/'+page:data.pages[page-1];
     if(content===viewerContent) {
       viewerContent.scrollTo(0,0);
       updateFileZoom();
     }
-    image.alt=item.name+' · Page '+(page+1);
-    pageLabel.textContent='Page '+(page+1)+' of '+data.pages.length;
-    prev.disabled=page===0;
-    next.disabled=page===data.pages.length-1;
+    image.alt=item.name+' · '+unit+' '+page;
+    pageNumber.value=String(page);
+    pageLabel.textContent='of '+pageCount;
+    prev.disabled=page===1;
+    next.disabled=page===pageCount;
   }
-  nav.append(prev,pageLabel,next);
-  nav.hidden=data.pages.length<2;
-  content.append(image);
+  image.onload=()=>{image.hidden=false;status.hidden=true;retry.hidden=true;};
+  image.onerror=()=>{status.hidden=false;status.textContent='Unable to display this '+unit.toLowerCase()+'.';retry.hidden=false;};
+  if(pageCount>1)nav.append(prev,pageNumber,pageLabel,next);
+  if(content!==viewerContent)nav.append(zoom);
+  nav.hidden=!nav.childElementCount;
+  frame.append(image);
+  content.append(status,retry,frame);
+  if(sheetButtons.length){nav.prepend(sheets);nav.hidden=false;}
   if(content===viewerContent) {
-    viewerImage = image;
-    fileZoom = 0;
-    fileEl('fileZoomControls').hidden = false;
+    viewerImage=image;
+    fileZoom=0;
+    fileEl('fileZoomControls').hidden=false;
   }
+  display();
+}
+function renderCsvPreview(text,content,nav) {
+  const grid=document.createElement('div');
+  grid.className='file-viewer-page';
+  const table=document.createElement('table');
+  table.className='file-preview-table';
+  table.setAttribute('aria-label','CSV data');
+  const rows=table.createTBody();
+  grid.append(table);
+  content.append(grid);
+  const offsets=[0];
+  let page=0;
+  const label=document.createElement('span');
+  label.setAttribute('aria-live','polite');
+  const previous=fileButton('Previous rows',()=>{page--;display();});
+  const next=fileButton('Next rows',()=>{page++;display();});
+  function display(){
+    let position=offsets[page];
+    rows.replaceChildren();
+    // Read fields sequentially so quoted commas, quotes and line breaks stay in their cells.
+    const fields=/"((?:[^"]|"")*)"(?=,|\r|\n|$)|([^,\r\n]*)/y;
+    for(let count=0;count<50&&position<text.length;count++){
+      const row=rows.insertRow();
+      const number=document.createElement('th');
+      number.scope='row';
+      number.textContent=String(page*50+count+1);
+      row.append(number);
+      do {
+        fields.lastIndex=position;
+        const match=fields.exec(text);
+        row.insertCell().textContent=match[1]===undefined?match[2]:match[1].replace(/""/g,'"');
+        position=fields.lastIndex;
+        if(text[position]!==',')break;
+        position++;
+      } while(position<=text.length);
+      if(text.charCodeAt(position)===13)position++;
+      if(text.charCodeAt(position)===10)position++;
+    }
+    offsets[page+1]=position;
+    previous.disabled=page===0;
+    next.disabled=position>=text.length;
+    label.textContent=rows.rows.length?'Rows '+(page*50+1)+'–'+(page*50+rows.rows.length):'Empty spreadsheet';
+    grid.scrollTo(0,0);
+  }
+  nav.append(previous,label,next);
+  nav.hidden=false;
   display();
 }
 async function openFilePreview(item) {
