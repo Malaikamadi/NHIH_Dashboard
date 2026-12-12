@@ -36,6 +36,12 @@ ${onboardingStyles}</style></head><body${workspacePage?' class="workspace"':' cl
   <div><h2 id="workspaceWelcome">My Workspace</h2><p>Manage your tasks, team work, sessions and files.</p></div>
   <div class="workspace-group-box">${staffIcon('team')}<span>Functional groups</span><div id="workspaceGroups"></div></div>
 </div>
+<section class="workspace-card onboarding-plan" aria-labelledby="actionInboxTitle">
+  <h3 id="actionInboxTitle">Action inbox</h3>
+  <p id="actionInboxStatus" role="status">Loading your open tasks…</p>
+  <ul id="actionInboxItems"></ul>
+  <div><button type="button" id="actionInboxMessages">Open messages</button></div>
+</section>
 ${hubFeedMarkup}
 ${onboardingMarkup}
 <section class="workspace-card">
@@ -337,6 +343,7 @@ function renderTasks(container, tasks) {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
     const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Africa/Freetown'}).format(new Date());
+    details.dataset.taskId = String(task.id);
     const overdue = container.id === 'personalTasks' && task.status !== 'Done' && task.due_on < today;
     details.classList.toggle('task-overdue', overdue);
     summary.textContent = task.title + ' · ' + (overdue ? 'Overdue' : task.status);
@@ -393,6 +400,39 @@ function renderTasks(container, tasks) {
   }
 }
 
+const inboxSources = new Map();
+const inboxList = document.getElementById('actionInboxItems');
+function updateActionInbox(source, tasks) {
+  inboxSources.set(source, tasks);
+  const items = [...inboxSources.values()].flat().sort((a,b) => a.due.localeCompare(b.due));
+  const status = document.getElementById('actionInboxStatus');
+  status.textContent = items.length ? items.length + ' open tasks · Earliest deadlines first' :
+    inboxSources.size === 2 ? 'You have no open tasks.' : 'Loading your open tasks…';
+  inboxList.replaceChildren();
+  for (const task of items.slice(0,8)) {
+    const item = document.createElement('li');
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.textContent = task.title + ' · ' + task.label;
+    link.onclick = () => {
+      if (task.container === 'operationsTasks') {
+        allTasks = true;
+        updateTaskVisibility();
+      }
+      const row = [...document.getElementById(task.container).querySelectorAll('details')]
+        .find(detail => detail.dataset.taskId === String(task.id));
+      if (row) {
+        row.open = true;
+        row.querySelector('summary').focus();
+      }
+    };
+    item.append(link);
+    inboxList.append(item);
+  }
+}
+document.getElementById('actionInboxMessages')?.addEventListener('click', () => {
+  document.querySelector('[data-panel="messagesPanel"]').click();
+});
 let operationsTasksLoading = false;
 let operationsTasksVersion, allTasks=false;
 function updateTaskVisibility() {
@@ -453,6 +493,9 @@ async function loadOperationsTasks() {
       list.append(details);
     }
     updateTaskVisibility();
+    updateActionInbox('operations', tasks.filter(task => task.status !== 'completed').map(task => ({
+      id:task.id, title:task.title, due:task.dueDate || '', label:'Operations', container:'operationsTasks'
+    })));
     operationsTasksVersion = version;
   } catch (error) {
     operationsTasksVersion = undefined;
@@ -476,6 +519,9 @@ async function loadWorkspace() {
     if (data.groups.some(group => group.id === previous)) teamGroup.value = previous;
     canAssign = data.canAssign;
     renderTasks(personal, data.tasks);
+    updateActionInbox('team', data.tasks.filter(task => task.status !== 'Done').map(task => ({
+      id:task.id, title:task.title, due:task.due_on || '', label:'Team Workspace', container:'personalTasks'
+    })));
     if (!document.getElementById('teamPanel').hidden) await loadTeam();
   } catch (error) {
     personal.replaceChildren(paragraph(error.message));
