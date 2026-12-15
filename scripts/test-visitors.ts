@@ -185,7 +185,13 @@ async function runIntegrationTests(): Promise<void> {
     const summaryRes = await app.request('/api/visitors/summary')
     assert.equal(summaryRes.status, 200, 'Public summary must succeed without auth')
     const summaryBody = (await summaryRes.json()) as Record<string, unknown>
-    assert.deepEqual(Object.keys(summaryBody).sort(), ['activePurposes', 'checkedInCount', 'updatedAt'])
+    assert.deepEqual(Object.keys(summaryBody).sort(), [
+      'activePurposes',
+      'checkedInCount',
+      'totalVisits',
+      'updatedAt',
+    ])
+    assert.equal(summaryBody.totalVisits, 0)
     assert.equal(summaryBody.checkedInCount, 0)
     assert.deepEqual(summaryBody.activePurposes, [])
 
