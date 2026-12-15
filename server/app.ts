@@ -47,6 +47,7 @@ import { registerPersonalFiles } from './personal-files'
 import { registerDirectCalls } from './direct-calls'
 import { registerLiveRoom } from './live-room'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { extractClientIp, LoginRateLimiter } from './rate-limit'
 const api = new Hono()
 
 api.use('*', logger())
@@ -503,7 +504,7 @@ api.get('/staff/workspace',async c => {
   staffPageHeaders(c, Boolean(googleConfig.clientId))
   return c.html(accountPage(false,true,googleConfig))
 })
-const loginAttempts = new Map<string,{count:number,until:number}>()
+export const loginRateLimiter = new LoginRateLimiter()
 api.post('/account/activate', async c => {
   const body=await readBody(c,z.object({
     token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -514,15 +515,22 @@ api.post('/account/activate', async c => {
 })
 api.post('/account/login',async c=>{
   const body=await readBody(c,z.object({username:z.string().trim().min(3).max(254),password:z.string().min(1).max(1024)}).strict())
-  const now=Date.now()
-  for(const [key,value] of loginAttempts) if(value.until<=now) loginAttempts.delete(key)
-  const key=body.username.toLowerCase()
-  const attempt=loginAttempts.get(key)??{count:0,until:now+600000}
-  if(attempt.count>=5 || loginAttempts.size>=1000) throw new HttpError(429,'Try again later')
-  attempt.count++
-  loginAttempts.set(key,attempt)
-  const token=await accounts.login(body.username,body.password)
-  loginAttempts.delete(key)
+  const clientIp = extractClientIp(c)
+  const attempt = loginRateLimiter.beginAttempt(clientIp, body.username)
+  if (!attempt.allowed) {
+    if (attempt.retryAfterSeconds > 0) c.header('Retry-After', String(attempt.retryAfterSeconds))
+    throw new HttpError(429, 'Try again later')
+  }
+  let token: string
+  try {
+    token = await accounts.login(body.username, body.password)
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 401) {
+      loginRateLimiter.rollbackAttempt(clientIp, body.username)
+    }
+    throw error
+  }
+  loginRateLimiter.recordSuccess(clientIp, body.username)
   setCookie(c,'nhih_session',token,{httpOnly:true,secure:true,sameSite:'Strict',path:'/',maxAge:28800})
   return c.json(await accounts.identity(token))
 })
