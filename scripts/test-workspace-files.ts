@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { newSessionToken, sessionTokenHash } from '../server/auth-crypto'
 import { getPostgresPool } from '../server/postgres'
 import { app } from '../server/app'
+import { assertSafeTestDatabase } from './db-test-guard'
 
 async function main() {
-  const url = new URL(process.env.DATABASE_URL ?? '')
-  if (url.pathname !== '/nhih_staff_preview' || !['127.0.0.1','localhost'].includes(url.hostname)
-      || process.env.NHIH_ACCOUNTS_PREVIEW !== '1' || process.env.PERSISTENCE !== 'postgres') {
-    throw new Error('Refusing to test outside isolated preview')
-  }
+  assertSafeTestDatabase({
+    suite: 'test-workspace-files',
+    allowedDatabases: ['nhih_staff_preview'],
+    requireAccountsPreview: true,
+  })
 
   const db = getPostgresPool()
   const group = randomUUID()

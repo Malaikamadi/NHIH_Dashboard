@@ -3,9 +3,11 @@
  * Runs fully offline without requiring a live PostgreSQL database.
  */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import type { Context } from 'hono'
 import { app, loginRateLimiter } from '../server/app'
 import { extractClientIp, LoginRateLimiter } from '../server/rate-limit'
+import { assertSafeTestDatabase } from './db-test-guard'
 
 function fakeContext(headers: Record<string, string>, remoteAddress?: string): Context {
   const lower = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]))
@@ -190,7 +192,182 @@ async function testLoginEndpointHttpBehavior(): Promise<void> {
   console.log('   ✓ POST /api/account/login HTTP checks passed')
 }
 
+function testDatabaseSafetyGuard(): void {
+  console.log('4. Testing assertSafeTestDatabase production/staging/remote rejection & opt-in enforcement…')
+
+  const validVisitorEnv = {
+    PERSISTENCE: 'postgres',
+    DATABASE_URL: 'postgresql://testuser:s3cr3tPass@127.0.0.1:55432/nhih_visitors_test',
+    NHIH_ALLOW_DESTRUCTIVE_DB_TESTS: '1',
+  }
+  const verified = assertSafeTestDatabase({
+    suite: 'test-visitors',
+    allowedDatabases: ['nhih_visitors_test', 'nhih_test', 'nhih_staff_preview'],
+    requireExplicitOptIn: true,
+    env: validVisitorEnv,
+  })
+  assert.deepEqual(verified, {
+    hostname: '127.0.0.1',
+    port: '55432',
+    database: 'nhih_visitors_test',
+  })
+
+  // Missing explicit opt-in must fail closed even on localhost allowlisted DB
+  assert.throws(
+    () =>
+      assertSafeTestDatabase({
+        suite: 'test-visitors',
+        allowedDatabases: ['nhih_visitors_test'],
+        requireExplicitOptIn: true,
+        env: {
+          PERSISTENCE: 'postgres',
+          DATABASE_URL: 'postgresql://test:pass@127.0.0.1:5432/nhih_visitors_test',
+        },
+      }),
+    /NHIH_ALLOW_DESTRUCTIVE_DB_TESTS=1/,
+  )
+
+  // Reject NODE_ENV=production and staging/APP_ENV/cloud markers
+  for (const [k, v] of [
+    ['NODE_ENV', 'production'],
+    ['NODE_ENV', 'staging'],
+    ['APP_ENV', 'prod'],
+    ['DEPLOY_ENV', 'stage-eu'],
+    ['VERCEL', '1'],
+    ['ECS_CONTAINER_METADATA_URI_V4', 'http://169.254.170.2/v4/meta'],
+    ['AWS_EXECUTION_ENV', 'AWS_ECS_FARGATE'],
+  ]) {
+    assert.throws(
+      () =>
+        assertSafeTestDatabase({
+          suite: 'test-visitors',
+          allowedDatabases: ['nhih_visitors_test'],
+          requireExplicitOptIn: true,
+          env: { ...validVisitorEnv, [k]: v },
+        }),
+      /Refusing to run destructive database tests/,
+      `Expected ${k}=${v} to be rejected`,
+    )
+  }
+
+  // Reject remote RDS / Tailscale / staging hosts and ensure password is NOT leaked in error message
+  const rdsUrl = 'postgresql://nhih_admin:UltraSecretProdPass99@nhih-prod.abc123.eu-west-1.rds.amazonaws.com:5432/nhih_visitors_test'
+  assert.throws(
+    () =>
+      assertSafeTestDatabase({
+        suite: 'test-visitors',
+        allowedDatabases: ['nhih_visitors_test'],
+        requireExplicitOptIn: true,
+        env: { ...validVisitorEnv, DATABASE_URL: rdsUrl },
+      }),
+    (err: unknown) => {
+      assert(err instanceof Error)
+      assert.match(err.message, /remote host/i)
+      assert.ok(!err.message.includes('UltraSecretProdPass99'), 'Error message must never leak DB password')
+      return true
+    },
+  )
+
+  // Reject libpq query param host override bypass
+  assert.throws(
+    () =>
+      assertSafeTestDatabase({
+        suite: 'test-visitors',
+        allowedDatabases: ['nhih_visitors_test'],
+        requireExplicitOptIn: true,
+        env: {
+          ...validVisitorEnv,
+          DATABASE_URL: 'postgresql://u:p@127.0.0.1:5432/nhih_visitors_test?host=prod.rds.amazonaws.com',
+        },
+      }),
+    /host\/hostaddr overrides are forbidden/i,
+  )
+
+  // Reject protected production/default database names even on localhost
+  for (const dbName of ['nhih', 'nhih_ops', 'postgres', 'nhih_staging', 'nhih_prod', 'random_db']) {
+    assert.throws(
+      () =>
+        assertSafeTestDatabase({
+          suite: 'test-visitors',
+          allowedDatabases: ['nhih_visitors_test', 'nhih_test', 'nhih_staff_preview'],
+          requireExplicitOptIn: true,
+          env: { ...validVisitorEnv, DATABASE_URL: `postgresql://u:p@127.0.0.1:5432/${dbName}` },
+        }),
+      /Refusing to run destructive database tests/,
+      `Expected localhost database "${dbName}" to be rejected`,
+    )
+  }
+
+  // Verify RBAC preview guard preserves staff-preview-ci.yml contract while rejecting production
+  assert.deepEqual(
+    assertSafeTestDatabase({
+      suite: 'test-rbac-preview',
+      allowedDatabases: ['nhih_staff_preview'],
+      requireAccountsPreview: true,
+      env: {
+        PERSISTENCE: 'postgres',
+        DATABASE_URL: 'postgresql://preview:disposable_ci_only@127.0.0.1:5432/nhih_staff_preview',
+        NHIH_ACCOUNTS_PREVIEW: '1',
+      },
+    }),
+    { hostname: '127.0.0.1', port: '5432', database: 'nhih_staff_preview' },
+  )
+
+  console.log('   ✓ assertSafeTestDatabase unit checks passed')
+}
+
+function testVisitorsScriptRejectsUnsafeDatabaseCli(): void {
+  console.log('5. Testing scripts/test-visitors.ts CLI fails fast before connecting to unsafe DB…')
+  const unsafeCases: Array<{ label: string; env: Record<string, string> }> = [
+    {
+      label: 'production RDS host',
+      env: {
+        PERSISTENCE: 'postgres',
+        DATABASE_URL: 'postgresql://nhih:secret@nhih-prod.rds.amazonaws.com:5432/nhih',
+        NHIH_ALLOW_DESTRUCTIVE_DB_TESTS: '1',
+      },
+    },
+    {
+      label: 'localhost nhih_ops default database',
+      env: {
+        PERSISTENCE: 'postgres',
+        DATABASE_URL: 'postgresql://nhih:nhih_ops_change_me@127.0.0.1:5432/nhih_ops',
+        NHIH_ALLOW_DESTRUCTIVE_DB_TESTS: '1',
+      },
+    },
+    {
+      label: 'isolated localhost test DB without explicit opt-in',
+      env: {
+        PERSISTENCE: 'postgres',
+        DATABASE_URL: 'postgresql://test:test@127.0.0.1:5432/nhih_visitors_test',
+      },
+    },
+  ]
+
+  for (const tc of unsafeCases) {
+    const cleanEnv = { ...process.env }
+    delete cleanEnv.DATABASE_URL
+    delete cleanEnv.PERSISTENCE
+    delete cleanEnv.NHIH_ALLOW_DESTRUCTIVE_DB_TESTS
+    delete cleanEnv.NODE_ENV
+    const res = spawnSync(process.execPath, ['./node_modules/.bin/tsx', 'scripts/test-visitors.ts'], {
+      cwd: process.cwd(),
+      env: { ...cleanEnv, ...tc.env },
+      encoding: 'utf8',
+    })
+    assert.notEqual(res.status, 0, `Expected test-visitors.ts to fail for ${tc.label}`)
+    assert.match(
+      `${res.stdout}\n${res.stderr}`,
+      /\[test-visitors\] Refusing to run destructive database tests/,
+      `Expected safety guard error for ${tc.label}`,
+    )
+  }
+  console.log('   ✓ scripts/test-visitors.ts CLI guard checks passed')
+}
+
 testLoginRateLimiterNoGlobalDoS()
 testExtractClientIpProxyHardening()
 await testLoginEndpointHttpBehavior()
+testDatabaseSafetyGuard()
+testVisitorsScriptRejectsUnsafeDatabaseCli()
 console.log('All Phase 0 security tests passed.')

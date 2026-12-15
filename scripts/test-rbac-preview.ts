@@ -7,10 +7,14 @@ import { login, identity, logout } from '../server/account-auth'
 import { directory, send, history, markRead } from '../server/direct-messages'
 
 import { app } from '../server/app'
+import { assertSafeTestDatabase } from './db-test-guard'
 
 async function main() {
-  const url=new URL(process.env.DATABASE_URL ?? '')
-  if (url.pathname!=='/nhih_staff_preview'|| !['127.0.0.1','localhost'].includes(url.hostname)||process.env.NHIH_ACCOUNTS_PREVIEW!=='1'||process.env.PERSISTENCE!=='postgres') throw new Error('Refusing to test outside isolated preview')
+  assertSafeTestDatabase({
+    suite: 'test-rbac-preview',
+    allowedDatabases: ['nhih_staff_preview'],
+    requireAccountsPreview: true,
+  })
   const db=getPostgresPool()
   const tag='rbac'+randomUUID().replaceAll('-','').slice(0,10)
   const participants=[

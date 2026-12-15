@@ -23,6 +23,7 @@ import { DEFAULT_OPERATOR_CODE } from '../server/operator'
 import { getPostgresPool, migratePostgres, postgresActive } from '../server/postgres'
 import { syncVisitorSheetValues } from '../server/visitors'
 import { formatFreetownDateTime, formatFreetownTime } from '../src/utils/time'
+import { assertSafeTestDatabase } from './db-test-guard'
 
 const TEST_SPREADSHEET_ID = 'synthetic-sheet-test-001'
 const TEST_TAB = 'Form Responses 1'
@@ -137,7 +138,15 @@ async function runIntegrationTests(): Promise<void> {
     return
   }
 
-  console.log('2. Running PostgreSQL + API integration tests…')
+  const verifiedDb = assertSafeTestDatabase({
+    suite: 'test-visitors',
+    allowedDatabases: ['nhih_visitors_test', 'nhih_test', 'nhih_staff_preview'],
+    requireExplicitOptIn: true,
+  })
+
+  console.log(
+    `2. Running PostgreSQL + API integration tests on isolated database ${verifiedDb.hostname}:${verifiedDb.port}/${verifiedDb.database}…`,
+  )
   await migratePostgres()
   const pool = getPostgresPool()
 
