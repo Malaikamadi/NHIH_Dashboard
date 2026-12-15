@@ -17,6 +17,7 @@ interface WindowEntry {
  */
 export class BoundedWindowLimiter {
   private readonly entries = new Map<string, WindowEntry>()
+  private nextSweepAt = 0
   private readonly windowMs: number
   private readonly maxAttempts: number
   private readonly maxEntries: number
@@ -68,7 +69,10 @@ export class BoundedWindowLimiter {
       return
     }
     if (this.entries.size >= this.maxEntries) {
-      this.prune(now)
+      if (now >= this.nextSweepAt) {
+        this.prune(now)
+        this.nextSweepAt = now + Math.min(this.windowMs, 30_000)
+      }
       while (this.entries.size >= this.maxEntries) {
         const oldestKey = this.entries.keys().next().value
         if (oldestKey === undefined) break
@@ -91,6 +95,7 @@ export class BoundedWindowLimiter {
 
   clear(): void {
     this.entries.clear()
+    this.nextSweepAt = 0
   }
 }
 
@@ -212,8 +217,9 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
 function configuredProxyHops(socketIp: string): number {
   const raw = process.env.NHIH_TRUST_PROXY_HOPS?.trim()
   if (raw !== undefined && raw !== '') {
-    const parsed = Number.parseInt(raw, 10)
-    if (Number.isFinite(parsed) && parsed >= 0) return Math.min(parsed, 10)
+    if (/^(?:[0-9]|10)$/.test(raw)) return Number(raw)
+    console.warn('Invalid NHIH_TRUST_PROXY_HOPS; ignoring forwarded headers (expected integer 0–10)')
+    return 0
   }
   // Trust 1 proxy hop by default when behind a local/private reverse proxy or test harness;
   // ignore X-Forwarded-For when connected directly from a public socket IP.
