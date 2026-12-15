@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import type { Context } from 'hono'
 import { app, loginRateLimiter } from '../server/app'
-import { extractClientIp, LoginRateLimiter } from '../server/rate-limit'
+import { BoundedWindowLimiter, extractClientIp, LoginRateLimiter } from '../server/rate-limit'
 import { assertSafeTestDatabase } from './db-test-guard'
 
 function fakeContext(headers: Record<string, string>, remoteAddress?: string): Context {
@@ -124,6 +124,12 @@ function testExtractClientIpProxyHardening(): void {
     const directPublic = fakeContext({ 'x-forwarded-for': '1.1.1.1' }, '198.51.100.77')
     assert.equal(extractClientIp(directPublic), '198.51.100.77')
 
+    for (const invalid of ['-1', '2junk', '1.5', '11']) {
+      process.env.NHIH_TRUST_PROXY_HOPS = invalid
+      assert.equal(extractClientIp(behindAlb), '127.0.0.1')
+    }
+    delete process.env.NHIH_TRUST_PROXY_HOPS
+
     // IPv4-mapped IPv6 normalization.
     const ipv6Mapped = fakeContext({}, '::ffff:198.51.100.77')
     assert.equal(extractClientIp(ipv6Mapped), '198.51.100.77')
@@ -140,7 +146,9 @@ async function testLoginEndpointHttpBehavior(): Promise<void> {
   const prevOrigin = process.env.NHIH_ACCOUNT_ORIGIN
   const prevPersistence = process.env.PERSISTENCE
   const prevDb = process.env.DATABASE_URL
+  const prevHops = process.env.NHIH_TRUST_PROXY_HOPS
   try {
+    delete process.env.NHIH_TRUST_PROXY_HOPS
     process.env.NHIH_ACCOUNTS_PREVIEW = '1'
     process.env.NHIH_ACCOUNT_ORIGIN = 'https://ops.nhih.test'
     delete process.env.PERSISTENCE
@@ -188,6 +196,8 @@ async function testLoginEndpointHttpBehavior(): Promise<void> {
     else process.env.PERSISTENCE = prevPersistence
     if (prevDb === undefined) delete process.env.DATABASE_URL
     else process.env.DATABASE_URL = prevDb
+    if (prevHops === undefined) delete process.env.NHIH_TRUST_PROXY_HOPS
+    else process.env.NHIH_TRUST_PROXY_HOPS = prevHops
   }
   console.log('   ✓ POST /api/account/login HTTP checks passed')
 }
@@ -365,6 +375,19 @@ function testVisitorsScriptRejectsUnsafeDatabaseCli(): void {
   console.log('   ✓ scripts/test-visitors.ts CLI guard checks passed')
 }
 
+function testBoundedSweep(): void {
+  const limiter = new BoundedWindowLimiter({ windowMs: 600_000, maxAttempts: 5, maxEntries: 10 })
+  const original = limiter.prune.bind(limiter)
+  let sweeps = 0
+  limiter.prune = (now) => { sweeps++; original(now) }
+  for (let i = 0; i < 1000; i++) limiter.increment(String(i), 100_000)
+  assert.equal(limiter.size, 10)
+  assert.equal(sweeps, 1)
+  limiter.increment('later', 130_000)
+  assert.equal(sweeps, 2)
+}
+
+testBoundedSweep()
 testLoginRateLimiterNoGlobalDoS()
 testExtractClientIpProxyHardening()
 await testLoginEndpointHttpBehavior()
