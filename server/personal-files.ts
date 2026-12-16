@@ -222,10 +222,10 @@ export function registerPersonalFiles(api: Hono) {
     const page = input(z.coerce.number().int().positive(), c.req.param('page'))
     const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
     const document = await getPreviewDocument(extension, file.content)
-    const image = await renderPreviewPage(document, page, ['xls', 'xlsx'].includes(extension) ? 4400 : 2200)
-    return new Response(new Uint8Array(image), { headers: {
+    const image = await renderPreviewPage(document, page, extension)
+    return new Response(new Uint8Array(image.bytes), { headers: {
       'Cache-Control': 'private, no-store',
-      'Content-Type': 'image/png',
+      'Content-Type': image.mime,
       'X-Content-Type-Options': 'nosniff',
     }})
   })

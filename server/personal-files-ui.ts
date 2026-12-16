@@ -527,6 +527,7 @@ function renderFilePreview(item,data,content,nav) {
     display();
   }));
   sheets.append(...sheetButtons);
+  let firstPage=data.firstPage;
   function display(){
     sheetButtons.forEach((button,index)=>button.setAttribute('aria-pressed',String(index===page-1)));
     status.hidden=!paged;
@@ -534,7 +535,8 @@ function renderFilePreview(item,data,content,nav) {
     retry.hidden=true;
     image.hidden=paged;
     frame.scrollTo(0,0);
-    image.src=paged?'/api/account/personal-files/'+encodeURIComponent(item.id)+'/preview/page/'+page:data.pages[page-1];
+    if(paged)image.src=(page===1&&firstPage)||'/api/account/personal-files/'+encodeURIComponent(item.id)+'/preview/page/'+page;
+    else image.src=data.pages[page-1];
     if(content===viewerContent) {
       viewerContent.scrollTo(0,0);
       updateFileZoom();
@@ -546,7 +548,12 @@ function renderFilePreview(item,data,content,nav) {
     next.disabled=page===pageCount;
   }
   image.onload=()=>{image.hidden=false;status.hidden=true;retry.hidden=true;};
-  image.onerror=()=>{status.hidden=false;status.textContent='Unable to display this '+unit.toLowerCase()+'.';retry.hidden=false;};
+  image.onerror=()=>{
+    if(page===1&&firstPage){firstPage=undefined;display();return;}
+    status.hidden=false;
+    status.textContent='Unable to display this '+unit.toLowerCase()+'.';
+    retry.hidden=false;
+  };
   if(pageCount>1)nav.append(prev,pageNumber,pageLabel,next);
   if(content!==viewerContent)nav.append(zoom);
   nav.hidden=!nav.childElementCount;
