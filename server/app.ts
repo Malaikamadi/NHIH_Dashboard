@@ -709,19 +709,22 @@ export const app = new Hono()
 // Standalone visitor intake. Never mount the staff SPA or return register data here.
 const passes = new Map<string, number>()
 const arrivals: number[] = []
-function visitorPage(c: Context, title: string, body: string) {
+const arrivalFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone:'Africa/Freetown', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'
+})
+function visitorPage(c: Context, title: string, body: string, nonce = crypto.randomUUID()) {
   c.header('Cache-Control','no-store')
-  c.header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+  c.header('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`)
   c.header('Referrer-Policy','no-referrer')
   c.header('X-Robots-Tag','noindex, nofollow')
   return c.html(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NHIH · Visitor check-in</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#eef5f6;color:#16344c;font:17px/1.5 system-ui;padding:6vh 16px}
+<style>*{box-sizing:border-box}body{margin:0;background:#eef5f6;color:#16344c;font:17px/1.5 system-ui;padding:3vh 14px}
 main{max-width:460px;margin:auto;background:white;border-radius:20px;overflow:hidden;box-shadow:0 12px 40px #11355214}
 header{padding:22px 24px;color:white;background:#123750;border-bottom:5px solid #16ac91;font-size:14px}
 b{display:block;font-size:23px;letter-spacing:3px}section{padding:24px}h1{font-size:28px;margin:0 0 10px}
-label,button{display:block;margin-top:20px;font-weight:600}input,button{width:100%;font-size:17px;border:1px solid #9badb8;border-radius:10px;padding:14px}input{margin-top:6px}button{background:#00695d;color:white;border:0;cursor:pointer}small{display:block;margin-top:18px;color:#526576}a{color:#00695d}</style>
+label,button{display:block;margin-top:14px;font-weight:600}input,button{width:100%;font-size:17px;border:1px solid #9badb8;border-radius:10px;padding:14px}input{margin-top:6px}button{background:#00695d;color:white;border:0;cursor:pointer}small{display:block;margin-top:6px;color:#526576}a{color:#00695d}.clock{background:#eef7f6;border-radius:10px;padding:12px;margin-top:16px;font-size:15px}.clock strong{display:block;color:#00695d;font-size:18px}</style>
 <main><header><b>NHIH</b>National Health Information Hub</header><section><h1>${title}</h1>${body}</section></main></html>`)
 }
 app.get('/check-in', c => {
@@ -729,22 +732,31 @@ app.get('/check-in', c => {
   for (const [key, expiry] of passes) if (expiry <= now) passes.delete(key)
   if (passes.size >= 3000) return c.text('Please check in at reception.',429)
   const ticket = crypto.randomUUID()
+  const nonce = crypto.randomUUID()
   passes.set(ticket, now + 1800000)
-  return visitorPage(c,'Visitor check-in',`Welcome! Please enter your details when you arrive at the Hub.
+  return visitorPage(c,'Visitor check-in',`Please enter your details on arrival.
 <form method="post" action="/check-in"><input type="hidden" name="ticket" value="${ticket}">
 <label>Full name<input required name="fullName" autocomplete="name" maxlength="100"></label>
 <label>Organisation or unit<input required name="organization" autocomplete="organization" maxlength="120"></label>
-<small>Visiting independently? Enter “Personal”. NHIH records these details and your arrival time in its visitor register.</small>
-<button type="submit">Check in</button></form>`)
+<small>Visiting independently? Enter “Personal”. </small>
+<label>Purpose of visit<input required name="purpose" maxlength="160" placeholder="e.g. EMR planning meeting"></label>
+<small>Keep it brief. Leave out personal or patient details.</small>
+<div class="clock">Check-in time · Freetown<strong id="clock">${arrivalFormat.format(now)}</strong>Recorded when you tap Check in.</div>
+<script nonce="${nonce}">
+const start = Date.now()
+const format = new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Freetown',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+setInterval(() => {document.getElementById('clock').textContent = format.format(${now} + (Date.now() - start))},1000)
+</script>
+<button type="submit">Check in</button></form>`,nonce)
 })
 app.post('/check-in', bodyLimit({ maxSize: 4096 }), async c => {
   const origin = c.req.header('Origin')
   if ((origin && new URL(c.req.url).host !== origin.replace(/^https?:\/\//,'')) ||
       !c.req.header('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return c.text('Invalid request',403)
   const field = z.string().trim().min(1).regex(/^[^=+@<>\x00-\x1f-][^<>\x00-\x1f]*$/)
-  const result = z.object({ticket:z.string().uuid(),fullName:field.max(100),organization:field.max(120)}).strict().safeParse(await c.req.parseBody())
-  if (!result.success) { c.status(400); return visitorPage(c,'Check your details','Please go back and enter your name and organisation without special symbols at the start.') }
-  const {ticket, fullName, organization} = result.data
+  const result = z.object({ticket:z.string().uuid(),fullName:field.max(100),organization:field.max(120),purpose:field.max(160)}).strict().safeParse(await c.req.parseBody())
+  if (!result.success) { c.status(400); return visitorPage(c,'Check your details','Please go back and enter your name, organisation and purpose of visit without special symbols at the start.') }
+  const {ticket, fullName, organization, purpose} = result.data
   const now = Date.now()
   if ((passes.get(ticket) ?? 0) <= now) { c.status(409); return visitorPage(c,'Check-in link used or expired','If you have already checked in, no further action is needed. Otherwise, <a href="/check-in">start again</a>.') }
   passes.delete(ticket)
@@ -752,12 +764,13 @@ app.post('/check-in', bodyLimit({ maxSize: 4096 }), async c => {
   if (arrivals.length >= 60) return c.text('Please check in at reception.',429)
   arrivals.push(now)
   try {
-    await visitors.registerWalkIn({fullName,organization,purpose:'Visitor QR check-in',checkInNow:true})
+    const {visit} = await visitors.registerWalkIn({fullName,organization,purpose,checkInNow:true})
+    const stamp = arrivalFormat.format(new Date(visit.checkedInAt ?? visit.registeredAt))
+    return visitorPage(c,'You’re checked in',`<div class="clock">Check-in time · Freetown<strong>${stamp}</strong></div><p>Please let reception know when you leave.</p>`)
   } catch {
     c.status(503)
     return visitorPage(c,'Unable to confirm check-in','Please ask reception to check your registration.')
   }
-  return visitorPage(c,'You’re checked in','Welcome to NHIH. Please let reception know when you leave. You can close this page.')
 })
 
 app.route('/api', api)
