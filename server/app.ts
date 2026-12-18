@@ -48,6 +48,7 @@ import { registerDirectCalls } from './direct-calls'
 import { registerLiveRoom } from './live-room'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { extractClientIp, LoginRateLimiter } from './rate-limit'
+import { registerStaffVerification } from './staff-verification'
 const api = new Hono()
 
 api.use('*', logger())
@@ -705,6 +706,7 @@ api.post('/connect/read/:peer',async c=>{
 })
 
 export const app = new Hono()
+registerStaffVerification(app)
 
 // Standalone visitor intake. Never mount the staff SPA or return register data here.
 const passes = new Map<string, number>()
