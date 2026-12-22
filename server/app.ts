@@ -717,7 +717,8 @@ const arrivalFormat = new Intl.DateTimeFormat('en-GB', {
 function visitorPage(c: Context, title: string, body: string, nonce = crypto.randomUUID()) {
   c.header('Cache-Control','no-store')
   c.header('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`)
-  c.header('Referrer-Policy','no-referrer')
+  // Keep the same-origin form POST Origin intact without leaking referrers cross-origin.
+  c.header('Referrer-Policy','same-origin')
   c.header('X-Robots-Tag','noindex, nofollow')
   return c.html(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
