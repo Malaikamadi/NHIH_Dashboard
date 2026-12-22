@@ -753,7 +753,11 @@ setInterval(() => {document.getElementById('clock').textContent = format.format(
 })
 app.post('/check-in', bodyLimit({ maxSize: 4096 }), async c => {
   const origin = c.req.header('Origin')
-  if ((origin && new URL(c.req.url).host !== origin.replace(/^https?:\/\//,'')) ||
+  // Tailscale Funnel can terminate HTTPS before forwarding to the local API.
+  // Trust the exact public visitor origin, not arbitrary forwarded host headers.
+  const allowedOrigin = !origin || origin === 'https://nhih-ops.tailecbac3.ts.net' ||
+    new URL(c.req.url).host === origin.replace(/^https?:\/\//,'')
+  if (!allowedOrigin ||
       !c.req.header('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return c.text('Invalid request',403)
   const field = z.string().trim().min(1).regex(/^[^=+@<>\x00-\x1f-][^<>\x00-\x1f]*$/)
   const result = z.object({ticket:z.string().uuid(),fullName:field.max(100),organization:field.max(120),purpose:field.max(160)}).strict().safeParse(await c.req.parseBody())
