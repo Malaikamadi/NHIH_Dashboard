@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError } from './errors'
 import { renderFile } from './live-room'
-import { isPaged, getPreviewDocument, inTempDirectory } from './document-preview'
+import { isPaged, getPreviewDocument, renderPreviewPage, inTempDirectory } from './document-preview'
 
 function workbookSheetNames(bytes: Buffer, pageCount: number) {
   try {
@@ -32,7 +32,12 @@ export async function filePreview(name: string, bytes: Buffer) {
   if (isPaged(extension)) {
     const document = await getPreviewDocument(extension, bytes)
     const sheetNames = extension === 'xlsx' ? workbookSheetNames(bytes, document.pageCount) : undefined
-    return {kind:'document',pageCount:document.pageCount,sheetNames}
+    // Small first pages can arrive with the metadata, avoiding another round trip.
+    const page = await renderPreviewPage(document, 1, extension).catch(() => undefined)
+    const firstPage = page && page.bytes.length <= 350 * 1024
+      ? 'data:' + page.mime + ';base64,' + page.bytes.toString('base64')
+      : undefined
+    return {kind:'document',pageCount:document.pageCount,sheetNames,firstPage}
   }
   if (extension==='heic') {
     if (renderingHeic) throw new HttpError(503, 'The image viewer is busy. Try again in a moment.')
